@@ -1,0 +1,24 @@
+{
+  "name": "Ocakta",
+  "short_name": "Ocakta",
+  "description": "Evde yemek yapanların tarif paylaşım platformu",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#faf7f2",
+  "theme_color": "#c45c26",
+  "lang": "tr",
+  "icons": [
+    {
+      "src": "/images/brand/ocakta-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/images/brand/ocakta-icon.svg",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
+  ]
+}

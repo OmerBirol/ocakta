@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#c45c26" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <title>Keşfet — Ocakta</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body class="app-layout" data-page="explore">
+  <div id="sidebar-root"></div>
+
+  <div class="app-main">
+    <header class="header header--app">
+      <div class="header__inner">
+        <button type="button" class="mobile-menu-btn" id="mobile-menu-btn" aria-label="Menüyü aç">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="22" height="22"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+        </button>
+        <a href="add.html" class="btn btn--primary btn--sm header__cta">+ Tarif Ekle</a>
+      </div>
+    </header>
+
+    <main class="main">
+      <div class="container">
+        <div class="explore-tabs" id="explore-tabs">
+          <button class="explore-tab explore-tab--active" data-filter="all">Tümü</button>
+          <button class="explore-tab" data-filter="following">Arkadaşlarım</button>
+        </div>
+
+        <div class="friends-results hidden" id="friends-results"></div>
+
+        <div id="recipe-explore">
+        <details class="advanced-filters" id="advanced-filters">
+          <summary class="advanced-filters__summary">
+            <span class="advanced-filters__chevron" aria-hidden="true"></span>
+            <span class="advanced-filters__title">Gelişmiş filtreler</span>
+            <span class="advanced-filters__badge hidden" id="filter-active-badge">Aktif</span>
+          </summary>
+          <div class="advanced-filters__body">
+            <div class="advanced-filters__grid">
+              <label class="filter-field">
+                <span class="filter-field__label">Max süre</span>
+                <div class="filter-field__input-wrap">
+                  <input type="number" id="filter-max-time" min="0" placeholder="30" />
+                  <span class="filter-field__unit">dk</span>
+                </div>
+              </label>
+              <label class="filter-field">
+                <span class="filter-field__label">Min süre</span>
+                <div class="filter-field__input-wrap">
+                  <input type="number" id="filter-min-time" min="0" placeholder="10" />
+                  <span class="filter-field__unit">dk</span>
+                </div>
+              </label>
+              <label class="filter-field">
+                <span class="filter-field__label">Max bütçe</span>
+                <div class="filter-field__input-wrap">
+                  <input type="number" id="filter-max-budget" min="0" placeholder="50" />
+                  <span class="filter-field__unit">₺</span>
+                </div>
+              </label>
+              <label class="filter-field">
+                <span class="filter-field__label">Max kalori</span>
+                <div class="filter-field__input-wrap">
+                  <input type="number" id="filter-max-calories" min="0" placeholder="500" />
+                  <span class="filter-field__unit">kcal</span>
+                </div>
+              </label>
+            </div>
+            <div class="advanced-filters__actions">
+              <button type="button" class="btn btn--primary btn--sm" id="filter-apply">Uygula</button>
+              <button type="button" class="btn btn--ghost btn--sm" id="filter-reset">Temizle</button>
+            </div>
+          </div>
+        </details>
+
+          <div class="filters" id="category-filters"></div>
+
+          <div class="feed-header">
+            <h2 class="feed-title" id="feed-title">Tüm tarifler</h2>
+            <select class="sort-select" id="sort-select" aria-label="Sıralama">
+              <option value="newest">En yeni</option>
+              <option value="popular">En popüler</option>
+              <option value="quick">En hızlı</option>
+              <option value="cheap">En ucuz</option>
+            </select>
+          </div>
+
+          <div class="recipe-grid" id="recipe-grid"></div>
+
+          <nav class="pagination hidden" id="feed-pagination" aria-label="Sayfalama"></nav>
+
+          <div class="empty-state hidden" id="empty-state">
+            <span class="empty-state__icon">🥘</span>
+            <h3>Sonuç bulunamadı</h3>
+            <p>Farklı bir arama dene veya kategori seç.</p>
+            <a href="index.html" class="btn btn--primary">Ana Sayfa</a>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <footer class="footer">
+      <div class="container footer__inner">
+        <p class="footer__copy">&copy; 2026 Ocakta</p>
+      </div>
+    </footer>
+  </div>
+
+  <script src="js/bootstrap.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/seo.js"></script>
+  <script src="js/data.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/auth.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/store.js"></script>
+  <script src="js/cards.js"></script>
+  <script src="js/sidebar.js"></script>
+  <script src="js/realtime.js"></script>
+  <script src="js/pantry.js"></script>
+  <script src="js/app.js"></script>
+  <script src="js/pwa.js"></script>
+  <script src="js/chatbot.js"></script>
+</body>
+</html>
+

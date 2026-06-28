@@ -1,0 +1,43 @@
+# --- Gizli bilgiler / Secrets (ASLA push etme) ---
+.env
+.env.*
+!.env.example
+server/.env
+server/.env.*
+!server/.env.example
+*.pem
+*.key
+
+# --- Bagimliliklar ---
+node_modules/
+server/node_modules/
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# --- Loglar ---
+*.log
+npm-debug.log*
+logs/
+
+# --- Kullanici yuklemeleri (calisma zamani verisi) ---
+images/uploads/
+server/data/
+
+# --- Yerel model dosyalari (cok buyuk) ---
+*.gguf
+*.bin
+*.safetensors
+
+# --- Editor / OS ---
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.swp
+
+# --- Gecici ---
+tmp/
+temp/
+*.tmp

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Ocakta">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#e87840"/>
+      <stop offset="100%" stop-color="#c45c26"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="108" fill="url(#bg)"/>
+  <path fill="#fff" d="M128 352h256v24H128z"/>
+  <path fill="#fff" d="M96 208c0-72 58-128 128-128 20 0 38 5 54 13 18-28 48-45 82-45 72 0 128 58 128 128 0 44-22 82-56 106l-12 88H164l-12-88c-34-24-56-62-56-106zm128-88c-35 0-64 28-64 62s29 62 64 62 64-28 64-62-29-62-64-62zm96 0c-35 0-64 28-64 62s29 62 64 62 64-28 64-62-29-62-64-62z"/>
+  <circle cx="256" cy="182" r="18" fill="#f5e6dc"/>
+</svg>

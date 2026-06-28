@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#c45c26" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <title>Alışveriş Listesi — Ocakta</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body class="app-layout" data-page="shopping">
+  <div id="sidebar-root"></div>
+
+  <div class="app-main">
+    <header class="header header--app">
+      <div class="header__inner">
+        <button type="button" class="mobile-menu-btn" id="mobile-menu-btn" aria-label="Menüyü aç">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="22" height="22"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+        </button>
+        <h1 class="page-title page-title--inline">Alışveriş Listesi</h1>
+      </div>
+    </header>
+
+    <main class="main">
+      <div class="container container--narrow">
+        <p class="page-desc">Tariflerden eklediğin malzemeler burada toplanır.</p>
+
+        <form class="shopping-add-form" id="shopping-add-form">
+          <input type="text" id="shopping-input" placeholder="Malzeme ekle…" maxlength="200" required />
+          <button type="submit" class="btn btn--primary btn--sm">Ekle</button>
+        </form>
+
+        <div class="shopping-actions">
+          <button type="button" class="btn btn--ghost btn--sm" id="shopping-clear-checked">Alınanları temizle</button>
+        </div>
+
+        <ul class="shopping-list" id="shopping-list">
+          <li class="loading-msg">Yükleniyor…</li>
+        </ul>
+      </div>
+    </main>
+  </div>
+
+  <script src="js/bootstrap.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/seo.js"></script>
+  <script src="js/data.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/auth.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/store.js"></script>
+  <script src="js/sidebar.js"></script>
+  <script src="js/realtime.js"></script>
+  <script src="js/shopping.js"></script>
+  <script src="js/pwa.js"></script>
+  <script src="js/chatbot.js"></script>
+</body>
+</html>

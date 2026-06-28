@@ -1,0 +1,36 @@
+{
+  "name": "ocakta-server",
+  "version": "1.0.0",
+  "description": "Ocakta API — Express + Oracle",
+  "type": "module",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js",
+    "chatbot": "cd ../chatbot && .venv\\\\Scripts\\\\python.exe server.py",
+    "seed": "node scripts/seed-demo.js",
+    "migrate": "node scripts/migrate-phase3.js",
+    "migrate:phase4": "node scripts/migrate-phase4.js",
+    "migrate:phase5": "node scripts/migrate-phase5.js",
+    "migrate:phase6": "node scripts/migrate-phase6.js",
+    "migrate:phase7": "node scripts/migrate-phase7.js",
+    "migrate:phase8": "node scripts/migrate-phase8.js",
+    "migrate:phase9": "node scripts/migrate-phase9.js",
+    "migrate:phase10": "node scripts/migrate-phase10.js",
+    "hash-passwords": "node scripts/hash-passwords.js",
+    "tables": "node scripts/list-tables.js",
+    "recalc-calories": "node scripts/recalc-calories.js",
+    "cleanup:junk": "node scripts/cleanup-junk.js",
+    "users": "node scripts/list-users.js",
+    "test": "node --test test/*.test.js",
+    "warm-tiles": "node -e \"import dotenv from 'dotenv'; dotenv.config(); import { warmCatalogTiles } from './src/tileImages.js'; warmCatalogTiles('http://localhost:5000').then(console.log);\""
+  },
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "nodemailer": "^6.10.1",
+    "oracledb": "^6.8.0"
+  }
+}

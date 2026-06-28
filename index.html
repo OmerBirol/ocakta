@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#c45c26" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" href="/images/brand/ocakta-icon.svg" type="image/svg+xml" />
+  <meta name="description" content="Ocakta — Evde yemek yapanların tarif paylaşım platformu." />
+  <title>Ocakta — Bugün ne pişirsem?</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/style.css" />
+  <link rel="stylesheet" href="css/home.css" />
+</head>
+<body class="app-layout home-page" data-page="home">
+  <div id="sidebar-root"></div>
+
+  <div class="app-main">
+    <header class="header header--app">
+      <div class="header__inner">
+        <button type="button" class="mobile-menu-btn" id="mobile-menu-btn" aria-label="Menüyü aç">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="22" height="22"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+        </button>
+        <a href="add.html" class="btn btn--primary btn--sm header__cta">+ Tarif Ekle</a>
+      </div>
+    </header>
+
+    <main class="home-main">
+      <section class="home-hero">
+        <a href="index.html" class="home-brand">
+          <span class="home-brand__icon" aria-hidden="true">
+            <svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <path d="M8 24h16v2H8v-2z" fill="currentColor"/>
+              <path d="M6 14c0-4.4 3.6-8 8-8 1.2 0 2.3.3 3.3.7C18.5 4.2 20.6 3 23 3c4.4 0 8 3.6 8 8 0 2.8-1.4 5.2-3.6 6.6L26 20H6l-.4-2.4C3.4 16.2 2 13.8 2 11c0-1.1.9-2 2-2s2 .9 2 2c0 3.3 2.7 6 6 6s6-2.7 6-6c0-1.1.9-2 2-2s2 .9 2 2z" fill="currentColor"/>
+            </svg>
+          </span>
+          <span class="home-brand__text">ocakta</span>
+        </a>
+
+        <form class="home-search" id="home-search-form" action="explore.html" method="get" autocomplete="off">
+          <div class="home-search__row">
+            <div class="home-search__field">
+              <div class="home-search__input-wrap">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3-3"/></svg>
+                <input type="search" name="q" id="home-search-input" placeholder="Tarif veya malzeme ara..." aria-label="Tarif ara" aria-expanded="false" aria-controls="home-search-dropdown" />
+              </div>
+              <div class="home-search__dropdown hidden" id="home-search-dropdown" role="listbox">
+                <button type="button" class="home-search__suggestion" data-action="recipe" role="option">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3-3"/></svg>
+                  <span><strong id="home-search-recipe-label"></strong> tariflerde ara</span>
+                </button>
+                <button type="button" class="home-search__suggestion" data-action="friends" role="option">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 21a8 8 0 0 0-16 0"/><circle cx="12" cy="7" r="4"/></svg>
+                  <span>Arkadaş bul: <strong id="home-search-friend-label"></strong>…</span>
+                </button>
+              </div>
+            </div>
+            <button type="submit" class="btn btn--primary home-search__btn">Ara</button>
+          </div>
+        </form>
+      </section>
+
+      <section class="home-banner">
+        <div class="home-banner__slide">
+          <div class="home-banner__content">
+            <h2>Bugün ne pişirsem derdine son</h2>
+            <p>Ev yemeklerini keşfet, arkadaşlarını takip et, kendi tarifini paylaş.</p>
+            <a href="explore.html" class="btn btn--primary">Keşfetmeye Başla</a>
+          </div>
+        </div>
+      </section>
+
+      <div class="home-container">
+        <section class="home-section">
+          <div class="home-quick-grid" id="home-quick-cats"></div>
+        </section>
+
+        <section class="home-section" id="friends-feed-section">
+          <div class="home-section__head">
+            <h2>Arkadaşlarından</h2>
+            <a href="explore.html?filter=following">Tümünü gör</a>
+          </div>
+          <div class="home-recipe-scroll" id="friends-feed"></div>
+          <p class="home-hint hidden" id="friends-hint"></p>
+        </section>
+
+        <section class="home-section home-pantry" id="home-pantry-section">
+          <div class="home-section__head home-section__head--pantry">
+            <h2>Evde ne var?</h2>
+            <p class="home-section__sub">Malzeme ekle, uygun tarifleri bul.</p>
+          </div>
+          <div class="pantry-box pantry-box--compact">
+            <div class="pantry-input-row pantry-input-row--compact">
+              <input type="text" id="pantry-input" class="pantry-input pantry-input--compact" placeholder="tavuk, yumurta, domates…" maxlength="40" />
+              <button type="button" class="btn btn--ghost btn--sm" id="pantry-add-btn">Ekle</button>
+              <button type="button" class="btn btn--primary btn--sm" id="pantry-search-btn" disabled>Ara</button>
+            </div>
+            <div class="pantry-quick" id="pantry-quick"></div>
+            <div class="pantry-chips" id="pantry-chips"></div>
+          </div>
+        </section>
+
+        <section class="home-section">
+          <div class="home-section__head">
+            <h2>Popüler Malzemeler</h2>
+            <span class="home-section__time">Güncellendi: az önce</span>
+          </div>
+          <div class="home-tile-grid" id="home-ingredients"></div>
+        </section>
+
+        <section class="home-section">
+          <div class="home-section__head">
+            <h2>Popüler Yemekler</h2>
+            <span class="home-section__time">Güncellendi: az önce</span>
+          </div>
+          <div class="home-tile-grid" id="home-dishes"></div>
+        </section>
+
+        <section class="home-section">
+          <div class="home-section__head">
+            <h2>Trend Kelimeler</h2>
+          </div>
+          <div class="home-keywords" id="home-keywords"></div>
+        </section>
+
+        <section class="home-section">
+          <div class="home-section__head">
+            <h2>Öne Çıkan Şefler</h2>
+          </div>
+          <div class="home-chefs" id="home-chefs"></div>
+        </section>
+      </div>
+    </main>
+
+    <footer class="footer footer--home">
+      <div class="container footer__inner">
+        <p class="footer__copy">&copy; 2026 Ocakta — Evde pişen yemekler, gerçek insanlardan.</p>
+      </div>
+    </footer>
+  </div>
+
+  <script src="js/bootstrap.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/seo.js"></script>
+  <script src="js/data.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/auth.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/store.js"></script>
+  <script src="js/cards.js"></script>
+  <script src="js/sidebar.js"></script>
+  <script src="js/realtime.js"></script>
+  <script src="js/home.js"></script>
+  <script src="js/pantry.js"></script>
+  <script src="js/pwa.js"></script>
+  <script src="js/chatbot.js"></script>
+</body>
+</html>
+

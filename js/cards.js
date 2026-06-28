@@ -1,0 +1,61 @@
+function renderRecipeCard(recipe, options = {}) {
+  const totalTime = getTotalTime(recipe);
+  const image = recipe.image || DEFAULT_IMAGE;
+  const profileHref = recipe.authorId ? `profile.html?id=${recipe.authorId}` : null;
+  const editLink = options.showEdit
+    ? `<a href="add.html?id=${recipe.id}" class="recipe-card__edit">Düzenle</a>`
+    : "";
+
+  const pantryTerms = options.pantryTerms || [];
+  let pantryBadge = "";
+  if (pantryTerms.length) {
+    const match = recipe.pantryMatch || pantryTerms.filter((term) =>
+      (recipe.ingredients || []).some((i) => i.toLowerCase().includes(term.toLowerCase()))
+    ).length;
+    pantryBadge = `<span class="recipe-card__pantry">${match}/${pantryTerms.length} malzeme</span>`;
+  }
+
+  const ratingLine =
+    recipe.ratingCount > 0
+      ? `<span class="recipe-card__rating" title="${recipe.ratingCount} değerlendirme">★ ${recipe.ratingAvg.toFixed(1)}</span>`
+      : "";
+
+  return `
+    <div class="recipe-card">
+      <a href="recipe.html?id=${recipe.id}" class="recipe-card__image-link">
+        <div class="recipe-card__image-wrap">
+          <img src="${image}" alt="${recipe.title}" class="recipe-card__image" loading="lazy" />
+          <div class="recipe-card__badges">
+            ${getCategoryBadge(recipe.category)}
+          </div>
+        </div>
+      </a>
+      <div class="recipe-card__body">
+        <a href="recipe.html?id=${recipe.id}" class="recipe-card__title-link">
+          <h3 class="recipe-card__title">${recipe.title}</h3>
+        </a>
+        <p class="recipe-card__author">
+          ${
+            profileHref
+              ? `<a href="${profileHref}" class="recipe-card__author-link">${recipe.author}</a>`
+              : recipe.author
+          } tarafından
+        </p>
+        <div class="recipe-card__meta">
+          <span>⏱ ${totalTime} dk</span>
+          <span>👤 ${recipe.servings} kişi</span>
+          <span>💰 ~${recipe.budget}₺</span>
+        </div>
+        <div class="recipe-card__footer">
+          <span class="recipe-card__likes">❤️ ${getDisplayLikes(recipe)}</span>
+          ${ratingLine}
+          ${pantryBadge}
+          <div class="recipe-card__actions">
+            ${editLink}
+            <a href="recipe.html?id=${recipe.id}" class="recipe-card__cta">Tarife git →</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}

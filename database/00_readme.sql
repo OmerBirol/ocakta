@@ -1,0 +1,4 @@
+-- Ocakta Oracle Database Schema
+-- Oracle XE 21c / 23c uyumlu
+-- Çalıştırma: sqlplus system/sifren@localhost:1521:XE @database/01_create_user.sql
+--              sqlplus ocakta/ocakta123@localhost:1521:XE @database/02_schema.sql
