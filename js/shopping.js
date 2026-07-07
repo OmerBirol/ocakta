@@ -25,6 +25,26 @@ async function initShoppingPage() {
     }
   });
 
+  document.getElementById("shopping-clear-all")?.addEventListener("click", () => {
+    openModal({
+      title: "Listeyi temizle",
+      bodyHtml: `<p class="modal-warning">Listedeki tüm malzemeler silinsin mi?</p>`,
+      submitLabel: "Tümünü sil",
+      submitClass: "btn--danger",
+      onSubmit: async () => {
+        try {
+          await clearAllShoppingItemsFromApi();
+          await loadShoppingList();
+          showToast("Liste temizlendi", "success");
+          return true;
+        } catch (err) {
+          showToast(err.message, "error");
+          return false;
+        }
+      },
+    });
+  });
+
   await loadShoppingList();
 }
 

@@ -17,6 +17,39 @@ function createTransport() {
   });
 }
 
+export async function sendVerificationEmail({ to, code, displayName }) {
+  const from = process.env.SMTP_FROM || process.env.SMTP_USER || "noreply@ocakta.com";
+  const subject = "Ocakta — Hesap doğrulama kodu";
+  const text = `Merhaba ${displayName || ""},
+
+Ocakta hesabını doğrulamak için kodun: ${code}
+
+Kod 15 dakika geçerlidir.
+
+— Ocakta`;
+
+  const html = `
+    <p>Merhaba <strong>${displayName || "şef"}</strong>,</p>
+    <p>Hesabını doğrulamak için aşağıdaki kodu gir:</p>
+    <p style="font-size:28px;font-weight:700;letter-spacing:4px;color:#c45c26;">${code}</p>
+    <p style="color:#6b5d4d;font-size:14px;">Kod 15 dakika geçerlidir.</p>
+  `;
+
+  if (!isEmailConfigured()) {
+    console.log(`\n[Ocakta] SMTP yapılandırılmadı — ${to} doğrulama kodu: ${code}\n`);
+    return { dev: true };
+  }
+
+  try {
+    const transport = createTransport();
+    await transport.sendMail({ from, to, subject, text, html });
+    return { dev: false };
+  } catch (err) {
+    console.error("[Ocakta] Doğrulama e-postası gönderilemedi:", err.message);
+    throw new Error("E-posta gönderilemedi. SMTP ayarlarını kontrol et.");
+  }
+}
+
 export async function sendPasswordResetEmail({ to, resetUrl, displayName }) {
   const from = process.env.SMTP_FROM || process.env.SMTP_USER || "noreply@ocakta.com";
   const subject = "Ocakta — Şifre sıfırlama";

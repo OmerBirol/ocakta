@@ -11,6 +11,42 @@ const CATEGORIES = {
 const DEFAULT_IMAGE =
   "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=800&q=80";
 
+const RECIPE_IMAGE_POOL = [
+  "https://images.unsplash.com/photo-1547592166-23ac45744acd?w=600&q=80",
+  "https://images.unsplash.com/photo-1604908177525-077988dc6da7?w=600&q=80",
+  "https://images.unsplash.com/photo-1621996346565-e3dbc646d9a9?w=600&q=80",
+  "https://images.unsplash.com/photo-1525351484163-7529414344d8?w=600&q=80",
+  "https://images.unsplash.com/photo-1512058564366-18510be2db19?w=600&q=80",
+  "https://images.unsplash.com/photo-1512621776951-a57141f2eefd?w=600&q=80",
+  "https://images.unsplash.com/photo-1604908176997-125f25cc6f3d?w=600&q=80",
+  "https://images.unsplash.com/photo-1540189549336-e6e99c3679fe?w=600&q=80",
+];
+
+function isPlaceholderRecipeImage(url) {
+  if (!url || !String(url).trim()) return true;
+  return String(url).includes("photo-1546069901-ba9599a7e63c");
+}
+
+function recipeTilePath(title) {
+  return `images/tiles/v2-dish-${slugifyTile(title)}.jpg`;
+}
+
+function hashImageForTitle(title) {
+  let hash = 0;
+  const s = String(title || "yemek");
+  for (let i = 0; i < s.length; i += 1) {
+    hash = (hash * 31 + s.charCodeAt(i)) >>> 0;
+  }
+  return RECIPE_IMAGE_POOL[hash % RECIPE_IMAGE_POOL.length];
+}
+
+function resolveRecipeDisplayImage(recipe) {
+  const img = recipe?.image || "";
+  if (img && !isPlaceholderRecipeImage(img)) return img;
+  if (recipe?.title) return recipeTilePath(recipe.title);
+  return DEFAULT_IMAGE;
+}
+
 /** Türkçe isim → dosya adı (Gemini'den kaydettiğin JPG'ler için) */
 function slugifyTile(name) {
   return String(name)

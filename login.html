@@ -25,16 +25,14 @@
   <a href="index.html" class="auth-back">← Ana sayfa</a>
 
   <main class="auth-card">
-    <a href="index.html" class="auth-brand">
-      <span>🍳</span> Ocakta
-    </a>
+    <a href="index.html" class="auth-brand">Ocakta</a>
 
     <h1 class="auth-title">Giriş Yap</h1>
 
     <form class="auth-form" id="auth-form">
       <div class="form-group">
-        <label for="email">E-posta</label>
-        <input type="email" id="email" name="email" required placeholder="ornek@email.com" autocomplete="email" />
+        <label for="login">E-posta veya telefon</label>
+        <input type="text" id="login" name="login" required placeholder="ornek@email.com veya 05xx xxx xx xx" autocomplete="username" />
       </div>
 
       <div class="form-group">
@@ -48,6 +46,13 @@
 
       <button type="submit" class="btn btn--primary auth-submit" id="auth-submit">Giriş Yap</button>
     </form>
+
+    <div class="auth-google-wrap hidden" id="google-auth-section">
+      <div class="auth-divider"><span>veya</span></div>
+      <div class="auth-google">
+        <div id="google-signin-container"></div>
+      </div>
+    </div>
 
     <p class="auth-switch">
       Hesabınız yok mu?
@@ -75,6 +80,8 @@
   <script src="js/data.js"></script>
   <script src="js/api.js"></script>
   <script src="js/auth.js"></script>
+  <script src="js/authErrors.js"></script>
+  <script src="js/google-auth.js"></script>
   <script src="js/login.js"></script>
 </body>
 </html>

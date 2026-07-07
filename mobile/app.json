@@ -1,0 +1,52 @@
+{
+  "expo": {
+    "name": "Ocakta",
+    "slug": "ocakta",
+    "scheme": "ocakta",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#faf7f2"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSAppTransportSecurity": {
+          "NSAllowsLocalNetworking": true
+        },
+        "NSCameraUsageDescription": "Tarif ve değerlendirme fotoğrafı çekmek için kameraya erişim gerekiyor.",
+        "NSPhotoLibraryUsageDescription": "Tarif ve değerlendirme fotoğrafı seçmek için galeriye erişim gerekiyor."
+      }
+    },
+    "android": {
+      "permissions": [
+        "CAMERA",
+        "READ_EXTERNAL_STORAGE",
+        "WRITE_EXTERNAL_STORAGE"
+      ],
+      "adaptiveIcon": {
+        "backgroundColor": "#faf7f2",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      }
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Tarif ve değerlendirme fotoğrafı seçmek için galeriye erişim gerekiyor.",
+          "cameraPermission": "Tarif ve değerlendirme fotoğrafı çekmek için kameraya erişim gerekiyor."
+        }
+      ],
+      "expo-web-browser"
+    ]
+  }
+}

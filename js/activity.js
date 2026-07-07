@@ -15,8 +15,8 @@ function activityMessage(item) {
 }
 
 function activityIcon(type) {
-  const icons = { recipe: "🍳", like: "❤️", comment: "💬", made_it: "📸", follow: "👋" };
-  return icons[type] || "🔔";
+  const labels = { recipe: "tarif", like: "beğeni", comment: "yorum", made_it: "pişirdim", follow: "takip" };
+  return labels[type] || "bildirim";
 }
 
 function escapeActivityHtml(value) {
@@ -70,7 +70,6 @@ async function initActivityPage() {
   if (!result.items.length) {
     feed.innerHTML = `
       <div class="empty-state">
-        <span class="empty-state__icon">🔔</span>
         <h3>Henüz aktivite yok</h3>
         <p>Şefleri takip et, tarif paylaş — hareketler burada görünecek.</p>
         <a href="explore.html" class="btn btn--primary">Keşfet</a>

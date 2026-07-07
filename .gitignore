@@ -5,12 +5,30 @@
 server/.env
 server/.env.*
 !server/.env.example
+mobile/.env
+mobile/.env.*
+!mobile/.env.example
+
+# OAuth / API anahtarlari / sertifikalar
+credentials.json
+google-services.json
+GoogleService-Info.plist
 *.pem
 *.key
+*.p12
+*.jks
+*.mobileprovision
+*.p8
+
+# AI / editor yerel ayarlari
+.claude/
+**/.claude/
+.cursor/
 
 # --- Bagimliliklar ---
 node_modules/
 server/node_modules/
+mobile/node_modules/
 .venv/
 venv/
 __pycache__/
@@ -24,6 +42,9 @@ logs/
 # --- Kullanici yuklemeleri (calisma zamani verisi) ---
 images/uploads/
 server/data/
+*.sqlite
+*.sqlite3
+*.db
 
 # --- Yerel model dosyalari (cok buyuk) ---
 *.gguf

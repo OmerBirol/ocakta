@@ -2,10 +2,45 @@ let ingredientCount = 0;
 let stepCount = 0;
 let editingRecipeId = null;
 let pendingPhotoFile = null;
+let estimatedNutrition = null;
+
+async function estimateNutritionPreview() {
+  const title = document.getElementById("title").value.trim();
+  const ingredients = collectIngredients();
+  const servings = Number(document.getElementById("servings").value) || 2;
+  const preview = document.getElementById("nutrition-preview");
+  const btn = document.getElementById("btn-estimate-nutrition");
+
+  if (!ingredients.length) {
+    showToast("Önce malzeme ekle.", "error");
+    return;
+  }
+
+  btn.disabled = true;
+  preview.textContent = "Tahmin ediliyor…";
+  try {
+    const data = await estimateRecipeNutritionApi({
+      title: title || "Tahmin",
+      ingredients,
+      servings,
+    });
+    estimatedNutrition = data.nutrition || data;
+    const n = estimatedNutrition || {};
+    const cal = n.calories ?? data.calories ?? "—";
+    preview.textContent = `~${cal} kcal/kişi · protein ${n.protein ?? "—"}g · karbonhidrat ${n.carbs ?? "—"}g · yağ ${n.fat ?? "—"}g`;
+    if (n.note) preview.title = n.note;
+  } catch (e) {
+    preview.textContent = "Tahmin yapılamadı. Malzemeleri kontrol edip tekrar dene.";
+    showToast(e.message || "Tahmin başarısız.", "error");
+  } finally {
+    btn.disabled = false;
+  }
+}
 
 async function initAddPage() {
   if (!requireAuth("add.html" + window.location.search)) return;
   await ensureStoreLoaded();
+  await showVerificationBannerIfNeeded();
 
   document.getElementById("btn-delete").classList.add("hidden");
 
@@ -19,9 +54,14 @@ async function initAddPage() {
   document.getElementById("btn-publish").addEventListener("click", () => handleSaveRecipe(true));
   document.getElementById("btn-save-close").addEventListener("click", () => handleSaveRecipe(false));
   document.getElementById("btn-delete").addEventListener("click", deleteRecipe);
+  document.getElementById("btn-estimate-nutrition")?.addEventListener("click", estimateNutritionPreview);
   document.getElementById("photo-file").addEventListener("change", handlePhotoFile);
-  document.getElementById("image-url").addEventListener("change", handlePhotoUrl);
-  document.getElementById("image-url").addEventListener("keydown", (e) => e.stopPropagation());
+  const imageUrlEl = document.getElementById("image-url");
+  imageUrlEl.addEventListener("change", syncPhotoUrlInput);
+  imageUrlEl.addEventListener("input", syncPhotoUrlInput);
+  imageUrlEl.addEventListener("paste", () => setTimeout(syncPhotoUrlInput, 0));
+  imageUrlEl.addEventListener("blur", syncPhotoUrlInput);
+  imageUrlEl.addEventListener("keydown", (e) => e.stopPropagation());
 
   const params = new URLSearchParams(window.location.search);
   const editId = params.get("id");
@@ -32,8 +72,32 @@ function renderCategorySelect() {
   const select = document.getElementById("category");
   select.innerHTML = Object.values(CATEGORIES)
     .filter((c) => c.id !== "all")
-    .map((c) => `<option value="${c.id}">${c.emoji} ${c.label}</option>`)
+    .map((c) => `<option value="${c.id}">${c.label}</option>`)
     .join("");
+}
+
+function authorInitials(name) {
+  const parts = String(name || "O").trim().split(/\s+/);
+  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+  return (parts[0][0] || "O").toUpperCase();
+}
+
+async function showVerificationBannerIfNeeded() {
+  const user = getCurrentUser();
+  if (!user || user.isVerified) return;
+  await refreshVerificationStatus().catch(() => null);
+  const updated = getCurrentUser();
+  if (updated?.isVerified) return;
+
+  const main = document.querySelector(".main") || document.querySelector(".add-layout");
+  if (!main || document.getElementById("verify-banner")) return;
+  main.insertAdjacentHTML(
+    "afterbegin",
+    `<div class="verify-banner" id="verify-banner">
+      <p>Tarif paylaşmak için telefon doğrulaması yapmalısın.</p>
+      <a href="settings.html" class="btn btn--primary btn--sm">Ayarlara git</a>
+    </div>`
+  );
 }
 
 function renderAuthor() {
@@ -45,8 +109,9 @@ function renderAuthor() {
   if (user) {
     nameEl.textContent = user.displayName;
     handleEl.textContent = `@${user.username}`;
-    avatarEl.textContent = user.avatarEmoji || "🍳";
+    avatarEl.textContent = authorInitials(user.displayName);
     avatarEl.style.background = user.bannerColor || "var(--color-primary-light)";
+    avatarEl.style.color = user.bannerColor ? "#fff" : "var(--color-primary)";
   } else {
     nameEl.innerHTML = `Misafir — <a href="login.html?redirect=${encodeURIComponent("add.html")}">Giriş yap</a>`;
     handleEl.textContent = "@misafir";
@@ -122,13 +187,21 @@ function handlePhotoFile(e) {
   document.getElementById("image-url").value = "";
 }
 
-function handlePhotoUrl(e) {
-  const url = e.target.value.trim();
-  if (url) {
-    pendingPhotoFile = null;
-    showPhotoPreview(url);
-    document.getElementById("image-data").value = url;
-  }
+function syncPhotoUrlInput() {
+  const url = document.getElementById("image-url").value.trim();
+  if (!url) return;
+  if (!/^https?:\/\//i.test(url) && !url.startsWith("images/")) return;
+  pendingPhotoFile = null;
+  document.getElementById("photo-file").value = "";
+  showPhotoPreview(url);
+  document.getElementById("image-data").value = url;
+}
+
+function getRecipeImageInput() {
+  return (
+    document.getElementById("image-data").value.trim() ||
+    document.getElementById("image-url").value.trim()
+  );
 }
 
 function readFileAsDataUrl(file) {
@@ -140,7 +213,7 @@ function readFileAsDataUrl(file) {
   });
 }
 
-async function resolveRecipeImage(imageData) {
+async function resolveRecipeImage(imageData, title) {
   if (pendingPhotoFile) {
     const dataUrl = await readFileAsDataUrl(pendingPhotoFile);
     const result = await uploadImageToApi(dataUrl);
@@ -149,22 +222,32 @@ async function resolveRecipeImage(imageData) {
     return result.url;
   }
 
-  if (!imageData) return DEFAULT_IMAGE;
-  if (
-    imageData.startsWith("http://") ||
-    imageData.startsWith("https://") ||
-    imageData.startsWith("images/")
-  ) {
-    return imageData;
+  const merged = (imageData || getRecipeImageInput() || "").trim();
+  if (merged && !isPlaceholderRecipeImage(merged)) {
+    if (
+      merged.startsWith("http://") ||
+      merged.startsWith("https://") ||
+      merged.startsWith("images/")
+    ) {
+      return merged;
+    }
+    if (merged.startsWith("data:")) {
+      const result = await uploadImageToApi(merged);
+      if (result.offline) throw new Error("API kapalı. Görsel yüklenemedi.");
+      return result.url;
+    }
+    return merged;
   }
 
-  if (imageData.startsWith("data:")) {
-    const result = await uploadImageToApi(imageData);
-    if (result.offline) throw new Error("API kapalı. Görsel yüklenemedi.");
-    return result.url;
+  const tileResult = await resolveTileImagesFromApi([{ kind: "dish", name: title || "yemek" }]);
+  if (tileResult.offline) return "";
+  const img = tileResult.items?.[0]?.image;
+  if (!img) return "";
+  if (img.includes("/api/tiles/files/")) {
+    const file = img.split("/api/tiles/files/")[1].split("?")[0];
+    return `images/tiles/${file}`;
   }
-
-  return imageData;
+  return img;
 }
 
 function showPhotoPreview(src) {
@@ -192,7 +275,7 @@ function buildRecipeObject(publish) {
   const ingredients = collectIngredients();
   const steps = collectSteps();
   const currentUser = getCurrentUser();
-  const imageData = document.getElementById("image-data").value;
+  const imageData = getRecipeImageInput();
 
   if (!title) {
     showToast("Tarif başlığı gerekli.", "error");
@@ -215,7 +298,7 @@ function buildRecipeObject(publish) {
     description: document.getElementById("description").value.trim(),
     author: currentUser ? currentUser.displayName : "Misafir",
     authorId: currentUser?.id || null,
-    image: imageData || DEFAULT_IMAGE,
+    image: imageData,
     category: document.getElementById("category").value,
     prepTime: parseInt(document.getElementById("prepTime").value, 10) || 0,
     cookTime: parseInt(document.getElementById("cookTime").value, 10) || 0,
@@ -232,6 +315,19 @@ function buildRecipeObject(publish) {
 }
 
 async function handleSaveRecipe(publish) {
+  if (publish) {
+    const user = getCurrentUser();
+    if (user && !user.isVerified) {
+      await refreshVerificationStatus().catch(() => null);
+      if (!getCurrentUser()?.isVerified) {
+        showToast("Tarif paylaşmak için telefon doğrulaması yapmalısın.", "error");
+        window.location.href = "settings.html";
+        return;
+      }
+    }
+  }
+
+  syncPhotoUrlInput();
   const recipe = buildRecipeObject(publish);
   if (!recipe) return;
 
@@ -241,7 +337,7 @@ async function handleSaveRecipe(publish) {
   saveBtn.disabled = true;
 
   try {
-    recipe.image = await resolveRecipeImage(recipe.image);
+    recipe.image = await resolveRecipeImage(recipe.image, recipe.title);
     document.getElementById("image-data").value = recipe.image;
 
     const apiResult = await saveRecipeToApi(recipe, publish, Boolean(editingRecipeId));
@@ -265,7 +361,7 @@ async function handleSaveRecipe(publish) {
   } else {
     editingRecipeId = recipe.id;
     showToast("Taslak kaydedildi.", "success");
-    window.location.href = `collection.html?tab=${recipe.isPrivate ? "private" : "yours"}`;
+    window.location.href = `collection.html?tab=drafts`;
   }
 }
 
@@ -321,10 +417,21 @@ async function loadRecipeForEdit(id) {
 
 async function deleteRecipe() {
   if (!editingRecipeId) {
-    if (confirm("Sayfadan çıkmak istiyor musun?")) window.location.href = "index.html";
+    const ok = await confirmDialog({
+      title: "Sayfadan çık",
+      message: "Sayfadan çıkmak istiyor musun?",
+      confirmLabel: "Çık",
+    });
+    if (ok) window.location.href = "index.html";
     return;
   }
-  if (!confirm("Bu tarifi silmek istediğine emin misin?")) return;
+  const ok = await confirmDialog({
+    title: "Tarifi sil",
+    message: "Bu tarifi silmek istediğine emin misin? Bu işlem geri alınamaz.",
+    confirmLabel: "Sil",
+    danger: true,
+  });
+  if (!ok) return;
 
   try {
     await deleteRecipeFromApi(editingRecipeId);

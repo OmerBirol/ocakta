@@ -110,6 +110,61 @@ function closeModal() {
   document.getElementById("app-modal")?.remove();
 }
 
+/**
+ * Tarayıcı confirm() yerine site içi onay kutusu. Promise<boolean> döner.
+ */
+function confirmDialog({
+  title = "Emin misin?",
+  message = "",
+  bodyHtml = "",
+  confirmLabel = "Tamam",
+  cancelLabel = "İptal",
+  danger = false,
+}) {
+  return new Promise((resolve) => {
+    closeModal();
+
+    const content = bodyHtml || (message ? `<p class="modal-warning">${message}</p>` : "");
+    const overlay = document.createElement("div");
+    overlay.className = "modal-overlay";
+    overlay.id = "app-modal";
+    overlay.innerHTML = `
+      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+        <div class="modal__header">
+          <h2 id="modal-title">${title}</h2>
+          <button type="button" class="modal__close" aria-label="Kapat">&times;</button>
+        </div>
+        <div class="modal__body">${content}</div>
+        <div class="modal__footer">
+          <button type="button" class="btn btn--ghost" data-modal-cancel>${cancelLabel}</button>
+          <button type="button" class="btn ${danger ? "btn--danger" : "btn--primary"}" data-modal-confirm>${confirmLabel}</button>
+        </div>
+      </div>
+    `;
+
+    const finish = (ok) => {
+      document.removeEventListener("keydown", onKey);
+      closeModal();
+      resolve(ok);
+    };
+
+    const onKey = (e) => {
+      if (e.key === "Escape") finish(false);
+    };
+
+    overlay.querySelector(".modal__close").addEventListener("click", () => finish(false));
+    overlay.querySelector("[data-modal-cancel]").addEventListener("click", () => finish(false));
+    overlay.querySelector("[data-modal-confirm]").addEventListener("click", () => finish(true));
+    overlay.addEventListener("click", (e) => {
+      if (e.target === overlay) finish(false);
+    });
+
+    document.addEventListener("keydown", onKey);
+    document.body.appendChild(overlay);
+    overlay.querySelector("[data-modal-confirm]")?.focus();
+  });
+}
+
 function setPageMeta(name, content, attr = "name") {
   if (!content) return;
   let el = document.querySelector(`meta[${attr}="${name}"]`);
@@ -125,7 +180,7 @@ function updateRecipeShareMeta(recipe) {
   const description =
     recipe.description?.trim() ||
     `${recipe.title} — ${recipe.author} tarafından paylaşıldı. Ocakta'da tarifi keşfet.`;
-  const image = recipe.image || (typeof DEFAULT_IMAGE !== "undefined" ? DEFAULT_IMAGE : "");
+  const image = resolveRecipeDisplayImage(recipe);
 
   document.title = `${recipe.title} — Ocakta`;
   setPageMeta("description", description);

@@ -57,18 +57,20 @@ export async function getViewerState(conn, userId) {
 
 export async function getCollectionCounts(conn, userId) {
   const state = await getViewerState(conn, userId);
-  const [yours, published, privateCount, allCount] = await Promise.all([
+  const [yours, drafts, privateCount, allCount] = await Promise.all([
     conn.execute(`SELECT COUNT(*) FROM recipes WHERE user_id = :user_id`, { user_id: userId }),
+    conn.execute(`SELECT COUNT(*) FROM recipes WHERE user_id = :user_id AND status = 'DRAFT'`, {
+      user_id: userId,
+    }),
     conn.execute(
-      `SELECT COUNT(*) FROM recipes WHERE user_id = :user_id AND status = 'PUBLISHED' AND is_private = 0`,
+      `SELECT COUNT(*) FROM recipes WHERE user_id = :user_id AND is_private = 1 AND status = 'PUBLISHED'`,
       { user_id: userId }
     ),
-    conn.execute(`SELECT COUNT(*) FROM recipes WHERE user_id = :user_id AND is_private = 1`, { user_id: userId }),
     conn.execute(
       `SELECT COUNT(*) FROM (
          SELECT recipe_id FROM recipes WHERE user_id = :user_id
          UNION
-         SELECT recipe_id FROM user_saved_recipes WHERE user_id = :user_id
+         SELECT recipe_id FROM user_liked_recipes WHERE user_id = :user_id
        ) combined`,
       { user_id: userId }
     ),
@@ -76,10 +78,10 @@ export async function getCollectionCounts(conn, userId) {
 
   return {
     all: Number(allCount.rows?.[0]?.[0] || 0),
-    saved: state.savedIds.length,
+    liked: state.likedIds.length,
     cooked: state.cookedIds.length,
     yours: Number(yours.rows?.[0]?.[0] || 0),
-    published: Number(published.rows?.[0]?.[0] || 0),
+    drafts: Number(drafts.rows?.[0]?.[0] || 0),
     private: Number(privateCount.rows?.[0]?.[0] || 0),
   };
 }

@@ -71,6 +71,14 @@ export async function deleteShoppingItem(conn, userId, itemId) {
   );
 }
 
+export async function clearAllShoppingItems(conn, userId) {
+  await conn.execute(
+    `DELETE FROM user_shopping_items WHERE user_id = :user_id`,
+    { user_id: userId },
+    { autoCommit: false }
+  );
+}
+
 export async function clearCheckedShoppingItems(conn, userId) {
   await conn.execute(
     `DELETE FROM user_shopping_items WHERE user_id = :user_id AND is_checked = 1`,

@@ -3,6 +3,7 @@ import crypto from "crypto";
 import { verifyToken, signToken } from "../jwt.js";
 import { getConnection, rowsToObjects, fetchRecipeParts, saveIngredientsSteps } from "../db.js";
 import { resolveTileItems } from "../tileImages.js";
+import { resolveRecipeImageUrl } from "../recipeImage.js";
 import { saveImageDataUrl, deleteUserUploads } from "../uploads.js";
 import { newId, fetchRecipeMadeItFeed, fetchActivityFeed, fetchActivityCount } from "../social.js";
 import { hashPassword, verifyPassword } from "../password.js";
@@ -25,9 +26,36 @@ import {
   toggleShoppingItem,
   deleteShoppingItem,
   clearCheckedShoppingItems,
+  clearAllShoppingItems,
 } from "../shopping.js";
+import { fetchPantryItems, replacePantryItems, mergePantryItems } from "../pantry.js";
+import {
+  fetchRecentSearches,
+  addRecentSearch,
+  clearRecentSearches,
+  removeRecentSearch,
+} from "../recentSearches.js";
+import { fetchUserSettings, updateUserSettings } from "../userSettings.js";
 import { addSseClient, removeSseClient } from "../sse.js";
 import { requestPasswordReset, completePasswordReset } from "../passwordReset.js";
+import {
+  normalizePhone,
+  phoneLoginEmail,
+  isUserVerified,
+  isValidPhone,
+  issueVerificationCode,
+  verifyUserCode,
+  verificationFromRow,
+  fetchUserVerification,
+} from "../verification.js";
+import {
+  getGoogleClientId,
+  verifyGoogleIdToken,
+  authenticateGoogleUser,
+  linkGoogleToUser,
+  verifyGoogleAccountOwnership,
+} from "../googleAuth.js";
+import { enrichUserAuth, serializeUserRow } from "../userAuth.js";
 import {
   appendRecipeSearch,
   appendPantrySearch,
@@ -36,9 +64,28 @@ import {
   withPantryMatchSelect,
 } from "../search.js";
 import { getRequestUserId } from "../middleware/auth.js";
+import {
+  authLimiter,
+  chatLimiter,
+  nutritionLimiter,
+  writeLimiter,
+} from "../middleware/rateLimit.js";
+import {
+  validateRegisterBody,
+  validateLoginBody,
+  validateChatMessage,
+  validateRecipePayload,
+  validateSearchQuery,
+  validateReportBody,
+  validateProfileUpdate,
+  isValidId,
+  clipString,
+  parseIntBounded,
+} from "../validation.js";
 import { buildRecipe, getRecipesWithParts, toggleRecipeRelation } from "../services/recipeService.js";
 import { upsertRecipeRating, fetchRecipeRatingSummary, removeRecipeRating } from "../services/ratingService.js";
 import { getUserDisplayName, getUserStats, getViewerState, getCollectionCounts } from "../services/userService.js";
+import { fetchDishOfTheDay } from "../dishOfDay.js";
 
 const router = Router();
 
@@ -71,15 +118,14 @@ router.get("/api/health", async (_req, res) => {
 });
 
 // Tarif chatbotu — Groq/Gemini + RAG (Ocakta tarif veritabanı)
-router.post("/api/chat", async (req, res) => {
-  const message = String(req.body?.message || "").trim();
-  const history = Array.isArray(req.body?.history) ? req.body.history.slice(-10) : [];
+router.post("/api/chat", chatLimiter, async (req, res) => {
+  const parsed = validateChatMessage(req.body?.message, req.body?.history);
+  if (!parsed.ok) return res.status(400).json({ error: parsed.error });
+  const { message, history } = parsed.data;
   const userId = getRequestUserId(req);
-  if (!message) return res.status(400).json({ error: "Mesaj gerekli" });
-  if (message.length > 2000) return res.status(400).json({ error: "Mesaj çok uzun" });
 
   if (!isChatAiEnabled()) {
-    return res.status(503).json({ error: "Asistan şu an yapılandırılmamış (GROQ_API_KEY eksik)." });
+    return res.status(503).json({ error: "Asistan şu an kullanılamıyor." });
   }
 
   let ragContext = "";
@@ -101,18 +147,24 @@ router.post("/api/chat", async (req, res) => {
       ragMatches,
       provider: result.provider || "groq",
     }).catch(() => {});
-    return res.json({ reply: result.reply });
+    return res.json({ reply: result.reply, recipes: ragMatches });
   }
   return res.status(502).json({ error: "Asistan şu an yanıt veremedi, biraz sonra tekrar dene." });
 });
 
-router.post("/api/nutrition/estimate", async (req, res) => {
+router.post("/api/nutrition/estimate", nutritionLimiter, async (req, res) => {
   const data = req.body || {};
+  const validated = validateRecipePayload({
+    title: data.title || "Tahmin",
+    ingredients: data.ingredients || [],
+    servings: data.servings || 1,
+  });
+  if (!validated.ok) return res.status(400).json({ error: validated.error });
   try {
     const result = await resolveRecipeNutrition({
-      title: data.title || "",
-      ingredients: data.ingredients || [],
-      servings: data.servings || 1,
+      title: validated.data.title,
+      ingredients: validated.data.ingredients,
+      servings: validated.data.servings,
     });
     res.json(result);
   } catch (e) {
@@ -122,7 +174,7 @@ router.post("/api/nutrition/estimate", async (req, res) => {
 
 router.get("/api/recipes", async (req, res) => {
   const category = req.query.category;
-  const q = (req.query.q || "").trim().toLowerCase();
+  const q = validateSearchQuery(req.query.q || "", 120).toLowerCase();
   const followingOnly = req.query.following === "1";
   const userId = getRequestUserId(req);
   const page = Math.max(1, parseInt(req.query.page || "1", 10) || 1);
@@ -145,6 +197,11 @@ router.get("/api/recipes", async (req, res) => {
     WHERE r.status = 'PUBLISHED' AND r.is_private = 0
   `;
   const binds = {};
+
+  if (userId) {
+    sql += ` AND r.user_id NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = :viewer_block)`;
+    binds.viewer_block = userId;
+  }
 
   if (category && category !== "all") {
     sql += " AND r.category = :category";
@@ -238,7 +295,21 @@ router.get("/api/recipes", async (req, res) => {
   }
 });
 
-router.post("/api/uploads", (req, res) => {
+router.get("/api/recipes/dish-of-the-day", async (req, res) => {
+  let conn;
+  try {
+    conn = await getConnection();
+    const recipe = await fetchDishOfTheDay(conn);
+    if (!recipe) return res.json({ recipe: null });
+    res.json({ recipe });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  } finally {
+    if (conn) await conn.close();
+  }
+});
+
+router.post("/api/uploads", writeLimiter, (req, res) => {
   const userId = getRequestUserId(req);
   if (!userId) return res.status(401).json({ error: "Giriş gerekli" });
 
@@ -391,25 +462,75 @@ router.post("/api/recipes/:id/cooked", async (req, res) => {
   }
 });
 
-router.post("/api/recipes", async (req, res) => {
-  const data = req.body || {};
+router.post("/api/recipes/:id/report", writeLimiter, async (req, res) => {
+  const userId = getRequestUserId(req);
+  if (!userId) return res.status(401).json({ error: "Giriş gerekli" });
+  if (!isValidId(req.params.id)) return res.status(400).json({ error: "Geçersiz tarif." });
+
+  const parsed = validateReportBody(req.body);
+  if (!parsed.ok) return res.status(400).json({ error: parsed.error });
+  const { reason, details } = parsed.data;
+
+  let conn;
+  try {
+    conn = await getConnection();
+    const recipe = await conn.execute(
+      `SELECT 1 FROM recipes WHERE recipe_id = :id`,
+      { id: req.params.id }
+    );
+    if (!recipe.rows?.length) {
+      return res.status(404).json({ error: "Tarif bulunamadı" });
+    }
+    await conn.execute(
+      `INSERT INTO recipe_reports (report_id, recipe_id, reporter_id, reason, details)
+       VALUES (:id, :recipe_id, :reporter_id, :reason, :details)`,
+      {
+        id: newId("report"),
+        recipe_id: req.params.id,
+        reporter_id: userId,
+        reason,
+        details: details || null,
+      },
+      { autoCommit: true }
+    );
+    res.status(201).json({ reported: true });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  } finally {
+    if (conn) await conn.close();
+  }
+});
+
+router.post("/api/recipes", writeLimiter, async (req, res) => {
   const userId = getRequestUserId(req);
   if (!userId) return res.status(401).json({ error: "Giriş gerekli" });
 
-  const recipeId = data.id || `user-${crypto.randomBytes(6).toString("hex")}`;
-  const status = data.status || "PUBLISHED";
-  const isPrivate = data.isPrivate || status === "DRAFT" ? 1 : 0;
+  const validated = validateRecipePayload(req.body || {});
+  if (!validated.ok) return res.status(400).json({ error: validated.error });
+  const data = validated.data;
+
+  const recipeId = data.id && isValidId(data.id) ? data.id : `user-${crypto.randomBytes(6).toString("hex")}`;
+  const status = data.status;
+  const isPrivate = data.isPrivate ? 1 : 0;
   const fallback = estimateNutritionHeuristic(data.ingredients || [], data.servings || 1);
 
   let conn;
   try {
     conn = await getConnection();
+    const verified = await isUserVerified(conn, userId);
+    if (!verified) {
+      return res.status(403).json({
+        error: "Tarif paylaşmak için telefon doğrulaması yapmalısın.",
+        code: "VERIFICATION_REQUIRED",
+      });
+    }
     const nutritionResult = await resolveRecipeNutrition({
       title: data.title,
       ingredients: data.ingredients || [],
       servings: data.servings || 1,
     });
     const n = nutritionResult.nutrition || buildNutritionObject({ ...fallback, source: "heuristic" });
+    const imageUrl = await resolveRecipeImageUrl(data.image, data.title);
     await conn.execute(
       `INSERT INTO recipes (
         recipe_id, user_id, title, description, image_url, category,
@@ -425,7 +546,7 @@ router.post("/api/recipes", async (req, res) => {
         user_id: userId,
         title: data.title,
         description: data.description || "",
-        image_url: data.image || "",
+        image_url: imageUrl,
         category: data.category || "kendim",
         prep_time: data.prepTime || 0,
         cook_time: data.cookTime || 0,
@@ -453,11 +574,15 @@ router.post("/api/recipes", async (req, res) => {
   }
 });
 
-router.put("/api/recipes/:id", async (req, res) => {
-  const data = req.body || {};
+router.put("/api/recipes/:id", writeLimiter, async (req, res) => {
   const userId = getRequestUserId(req);
   if (!userId) return res.status(401).json({ error: "Giriş gerekli" });
   const recipeId = req.params.id;
+  if (!isValidId(recipeId)) return res.status(400).json({ error: "Geçersiz tarif." });
+
+  const validated = validateRecipePayload(req.body || {});
+  if (!validated.ok) return res.status(400).json({ error: validated.error });
+  const data = validated.data;
 
   let conn;
   try {
@@ -480,6 +605,7 @@ router.put("/api/recipes/:id", async (req, res) => {
     });
     const fallback = estimateNutritionHeuristic(data.ingredients || [], data.servings || 1);
     const n = nutritionResult.nutrition || buildNutritionObject({ ...fallback, source: "heuristic" });
+    const imageUrl = await resolveRecipeImageUrl(data.image, data.title);
 
     await conn.execute(
       `UPDATE recipes SET
@@ -496,7 +622,7 @@ router.put("/api/recipes/:id", async (req, res) => {
         recipe_id: recipeId,
         title: data.title,
         description: data.description || "",
-        image_url: data.image || "",
+        image_url: imageUrl,
         category: data.category,
         prep_time: data.prepTime || 0,
         cook_time: data.cookTime || 0,
@@ -549,26 +675,42 @@ router.delete("/api/recipes/:id", async (req, res) => {
   }
 });
 
-router.post("/api/auth/login", async (req, res) => {
-  const { email, password } = req.body || {};
+router.post("/api/auth/login", authLimiter, async (req, res) => {
+  const parsed = validateLoginBody(req.body);
+  if (!parsed.ok) return res.status(400).json({ error: parsed.error });
+  const { password } = parsed.data;
   let conn;
   try {
     conn = await getConnection();
-    const result = await conn.execute(
-      `SELECT user_id, email, password_hash, display_name, username, banner_color, avatar_emoji, bio
-       FROM users WHERE LOWER(email) = :email`,
-      { email: (email || "").toLowerCase() }
-    );
+    let result;
+    if (parsed.data.loginType === "phone") {
+      const phone = normalizePhone(parsed.data.phone);
+      result = await conn.execute(
+        `SELECT user_id, email, phone, password_hash, display_name, username, banner_color, avatar_emoji, avatar_url, bio,
+                email_verified, phone_verified, google_id, auth_provider, kvkk_accepted_at
+         FROM users WHERE phone = :phone`,
+        { phone }
+      );
+    } else {
+      result = await conn.execute(
+        `SELECT user_id, email, phone, password_hash, display_name, username, banner_color, avatar_emoji, avatar_url, bio,
+                email_verified, phone_verified, google_id, auth_provider, kvkk_accepted_at
+         FROM users WHERE LOWER(email) = :email`,
+        { email: parsed.data.email }
+      );
+    }
     if (!result.rows?.length) {
-      return res.status(401).json({ error: "E-posta veya şifre hatalı" });
+      return res.status(401).json({ error: "E-posta/telefon veya şifre hatalı" });
     }
     const user = rowsToObjects(result.metaData, result.rows)[0];
     const valid = await verifyPassword(password || "", user.password_hash);
     if (!valid) {
-      return res.status(401).json({ error: "E-posta veya şifre hatalı" });
+      return res.status(401).json({ error: "E-posta/telefon veya şifre hatalı" });
     }
     const token = signToken(user.user_id);
-    res.json({ user, token });
+    const verification = verificationFromRow(user);
+    const serialized = serializeUserRow(user, { isSelf: true });
+    res.json({ user: { ...serialized, ...verification, isVerified: verification.isVerified }, token });
   } catch (e) {
     res.status(500).json({ error: e.message });
   } finally {
@@ -576,16 +718,105 @@ router.post("/api/auth/login", async (req, res) => {
   }
 });
 
-router.post("/api/auth/register", async (req, res) => {
-  const { email, password, displayName, username } = req.body || {};
-  const emailNorm = (email || "").toLowerCase().trim();
+router.get("/api/auth/google/config", (_req, res) => {
+  const clientId = getGoogleClientId();
+  if (!clientId) {
+    return res.json({ enabled: false });
+  }
+  res.json({ enabled: true, clientId });
+});
 
-  if (!emailNorm || !password || !displayName) {
-    return res.status(400).json({ error: "Tüm alanları doldur." });
+router.post("/api/auth/google", authLimiter, async (req, res) => {
+  const idToken = String(req.body?.idToken || req.body?.credential || "").trim();
+  const intent = req.body?.intent === "register" ? "register" : "login";
+  const kvkkAccepted = Boolean(req.body?.kvkkAccepted);
+
+  if (!idToken) {
+    return res.status(400).json({ error: "Google oturum bilgisi gerekli." });
   }
-  if (password.length < 6) {
-    return res.status(400).json({ error: "Şifre en az 6 karakter olmalı." });
+
+  let profile;
+  try {
+    profile = await verifyGoogleIdToken(idToken);
+  } catch (e) {
+    return res.status(401).json({ error: e.message });
   }
+
+  let conn;
+  try {
+    conn = await getConnection();
+    const authResult = await authenticateGoogleUser(conn, profile, { intent, kvkkAccepted });
+    if (authResult.error) {
+      await conn.rollback().catch(() => {});
+      return res.status(authResult.status || 400).json({ error: authResult.error });
+    }
+
+    await conn.commit();
+    const user = authResult.user;
+    const token = signToken(user.user_id);
+    const verification = verificationFromRow(user);
+    const serialized = serializeUserRow(user, { isSelf: true });
+    res.json({
+      user: {
+        ...serialized,
+        ...verification,
+        isVerified: verification.isVerified,
+      },
+      token,
+      isNewUser: authResult.isNew,
+      needsVerification: false,
+    });
+  } catch (e) {
+    if (conn) await conn.rollback().catch(() => {});
+    res.status(500).json({ error: e.message });
+  } finally {
+    if (conn) await conn.close();
+  }
+});
+
+router.post("/api/auth/google/link", authLimiter, async (req, res) => {
+  const userId = getRequestUserId(req);
+  if (!userId) return res.status(401).json({ error: "Giriş gerekli" });
+
+  const idToken = String(req.body?.idToken || req.body?.credential || "").trim();
+  if (!idToken) {
+    return res.status(400).json({ error: "Google oturum bilgisi gerekli." });
+  }
+
+  let profile;
+  try {
+    profile = await verifyGoogleIdToken(idToken);
+  } catch (e) {
+    return res.status(401).json({ error: e.message });
+  }
+
+  let conn;
+  try {
+    conn = await getConnection();
+    const linkResult = await linkGoogleToUser(conn, userId, profile);
+    if (linkResult.error) {
+      await conn.rollback().catch(() => {});
+      return res.status(linkResult.status || 400).json({ error: linkResult.error });
+    }
+    await conn.commit();
+    const verification = verificationFromRow(linkResult.user);
+    const serialized = serializeUserRow(linkResult.user, { isSelf: true });
+    res.json({
+      user: { ...serialized, ...verification, isVerified: verification.isVerified },
+      ok: true,
+    });
+  } catch (e) {
+    if (conn) await conn.rollback().catch(() => {});
+    res.status(500).json({ error: e.message });
+  } finally {
+    if (conn) await conn.close();
+  }
+});
+
+router.post("/api/auth/register", authLimiter, async (req, res) => {
+  const parsed = validateRegisterBody(req.body);
+  if (!parsed.ok) return res.status(400).json({ error: parsed.error });
+  const { password, displayName, username, registerMethod } = parsed.data;
 
   const cleanUsername = (username || displayName)
     .toLowerCase()
@@ -594,19 +825,24 @@ router.post("/api/auth/register", async (req, res) => {
     .slice(0, 20);
 
   const userId = `user-${Date.now()}`;
+  const emailNorm = registerMethod === "phone" ? phoneLoginEmail(parsed.data.phone) : parsed.data.email;
+  const phoneNorm = registerMethod === "phone" ? normalizePhone(parsed.data.phone) : null;
 
   let conn;
   try {
     conn = await getConnection();
     const dup = await conn.execute(
-      `SELECT email, username FROM users
-       WHERE LOWER(email) = :email OR LOWER(username) = :username`,
-      { email: emailNorm, username: cleanUsername }
+      `SELECT email, username, phone FROM users
+       WHERE LOWER(email) = :email OR LOWER(username) = :username OR phone = :phone`,
+      { email: emailNorm, username: cleanUsername, phone: phoneNorm || "__none__" }
     );
     if (dup.rows?.length) {
       const row = rowsToObjects(dup.metaData, dup.rows)[0];
-      if (row.email?.toLowerCase() === emailNorm) {
+      if (row.email?.toLowerCase() === emailNorm && registerMethod === "email") {
         return res.status(409).json({ error: "Bu e-posta zaten kayıtlı." });
+      }
+      if (phoneNorm && row.phone === phoneNorm) {
+        return res.status(409).json({ error: "Bu telefon numarası zaten kayıtlı." });
       }
       return res.status(409).json({ error: "Bu kullanıcı adı alınmış." });
     }
@@ -615,32 +851,173 @@ router.post("/api/auth/register", async (req, res) => {
 
     await conn.execute(
       `INSERT INTO users (
-        user_id, email, password_hash, display_name, username, banner_color, avatar_emoji, bio
+        user_id, email, phone, password_hash, display_name, username, banner_color, avatar_emoji, bio,
+        email_verified, phone_verified, auth_provider, kvkk_accepted_at
       ) VALUES (
-        :user_id, :email, :password, :display_name, :username, '#c45c26', N'🍳', ''
+        :user_id, :email, :phone, :password, :display_name, :username, '#c45c26', N'🍳', '',
+        :email_verified, :phone_verified, 'local', SYSTIMESTAMP
       )`,
       {
         user_id: userId,
         email: emailNorm,
+        phone: phoneNorm,
         password: passwordHash,
         display_name: displayName.trim(),
         username: cleanUsername,
+        email_verified: 0,
+        phone_verified: 0,
       },
-      { autoCommit: true }
+      { autoCommit: false }
     );
 
+    const verifyChannel = registerMethod === "phone" ? "phone" : "email";
+    const issued = await issueVerificationCode(conn, userId, verifyChannel, {
+      email: registerMethod === "email" ? emailNorm : null,
+      phone: phoneNorm,
+      displayName: displayName.trim(),
+    });
+    await conn.commit();
+
+    const token = signToken(userId);
     res.status(201).json({
       user: {
         user_id: userId,
-        email: emailNorm,
+        email: registerMethod === "email" ? emailNorm : null,
+        phone: phoneNorm,
         display_name: displayName.trim(),
         username: cleanUsername,
         banner_color: "#c45c26",
         avatar_emoji: "🍳",
         bio: "",
+        email_verified: 0,
+        phone_verified: 0,
+        isVerified: false,
       },
-      token: signToken(userId),
+      token,
+      needsVerification: true,
+      verifyChannel,
+      devCode: issued.devCode || undefined,
     });
+  } catch (e) {
+    if (conn) await conn.rollback().catch(() => {});
+    res.status(500).json({ error: e.message });
+  } finally {
+    if (conn) await conn.close();
+  }
+});
+
+router.post("/api/auth/verify", authLimiter, async (req, res) => {
+  const userId = getRequestUserId(req);
+  if (!userId) return res.status(401).json({ error: "Giriş gerekli" });
+  const code = String(req.body?.code || "").trim();
+  let conn;
+  try {
+    conn = await getConnection();
+    const result = await verifyUserCode(conn, userId, code);
+    if (!result.ok) return res.status(400).json({ error: result.error });
+    await conn.commit();
+    const verification = await fetchUserVerification(conn, userId);
+    res.json({ ok: true, ...verification });
+  } catch (e) {
+    if (conn) await conn.rollback().catch(() => {});
+    res.status(500).json({ error: e.message });
+  } finally {
+    if (conn) await conn.close();
+  }
+});
+
+router.post("/api/auth/request-phone-verification", authLimiter, async (req, res) => {
+  const userId = getRequestUserId(req);
+  if (!userId) return res.status(401).json({ error: "Giriş gerekli" });
+  const phoneRaw = String(req.body?.phone || "").trim();
+  if (!isValidPhone(phoneRaw)) {
+    return res.status(400).json({ error: "Geçerli bir telefon numarası gir (05xx xxx xx xx)." });
+  }
+  const phone = normalizePhone(phoneRaw);
+  let conn;
+  try {
+    conn = await getConnection();
+    const dup = await conn.execute(
+      `SELECT user_id FROM users WHERE phone = :phone AND user_id != :id`,
+      { phone, id: userId }
+    );
+    if (dup.rows?.length) {
+      return res.status(409).json({ error: "Bu telefon numarası başka bir hesapta kayıtlı." });
+    }
+    const userResult = await conn.execute(
+      `SELECT display_name, phone_verified FROM users WHERE user_id = :id`,
+      { id: userId }
+    );
+    const user = rowsToObjects(userResult.metaData, userResult.rows || [])[0];
+    if (!user) return res.status(404).json({ error: "Kullanıcı bulunamadı" });
+    if (user.phone_verified === 1 || user.phone_verified === true) {
+      return res.json({ ok: true, alreadyVerified: true });
+    }
+    await conn.execute(
+      `UPDATE users SET phone = :phone, phone_verified = 0 WHERE user_id = :id`,
+      { phone, id: userId },
+      { autoCommit: false }
+    );
+    const issued = await issueVerificationCode(conn, userId, "phone", {
+      phone,
+      displayName: user.display_name,
+    });
+    await conn.commit();
+    res.json({ ok: true, channel: "phone", devCode: issued.devCode || undefined });
+  } catch (e) {
+    if (conn) await conn.rollback().catch(() => {});
+    res.status(500).json({ error: e.message });
+  } finally {
+    if (conn) await conn.close();
+  }
+});
+
+router.post("/api/auth/resend-code", authLimiter, async (req, res) => {
+  const userId = getRequestUserId(req);
+  if (!userId) return res.status(401).json({ error: "Giriş gerekli" });
+  let conn;
+  try {
+    conn = await getConnection();
+    const verification = await fetchUserVerification(conn, userId);
+    if (verification.isVerified) {
+      return res.json({ ok: true, alreadyVerified: true });
+    }
+    const userResult = await conn.execute(
+      `SELECT email, phone, display_name, phone_verified, email_verified FROM users WHERE user_id = :id`,
+      { id: userId }
+    );
+    const user = rowsToObjects(userResult.metaData, userResult.rows || [])[0];
+    if (!user) return res.status(404).json({ error: "Kullanıcı bulunamadı" });
+
+    let channel = "email";
+    if (user.phone && !user.phone_verified) channel = "phone";
+    else if (user.email && !user.email_verified && !String(user.email).includes("@phone.ocakta.local")) {
+      channel = "email";
+    } else if (user.phone) channel = "phone";
+
+    const issued = await issueVerificationCode(conn, userId, channel, {
+      email: channel === "email" ? user.email : null,
+      phone: user.phone,
+      displayName: user.display_name,
+    });
+    await conn.commit();
+    res.json({ ok: true, channel, devCode: issued.devCode || undefined });
+  } catch (e) {
+    if (conn) await conn.rollback().catch(() => {});
+    res.status(500).json({ error: e.message });
+  } finally {
+    if (conn) await conn.close();
+  }
+});
+
+router.get("/api/auth/verification-status", async (req, res) => {
+  const userId = getRequestUserId(req);
+  if (!userId) return res.status(401).json({ error: "Giriş gerekli" });
+  let conn;
+  try {
+    conn = await getConnection();
+    const verification = await fetchUserVerification(conn, userId);
+    res.json(verification);
   } catch (e) {
     res.status(500).json({ error: e.message });
   } finally {
@@ -648,8 +1025,9 @@ router.post("/api/auth/register", async (req, res) => {
   }
 });
 
-router.post("/api/auth/forgot-password", async (req, res) => {
-  const { email } = req.body || {};
+router.post("/api/auth/forgot-password", authLimiter, async (req, res) => {
+  const email = clipString(req.body?.email, 254).toLowerCase();
+  if (!email) return res.status(400).json({ error: "E-posta gerekli." });
   let conn;
   try {
     conn = await getConnection();
@@ -663,8 +1041,12 @@ router.post("/api/auth/forgot-password", async (req, res) => {
   }
 });
 
-router.post("/api/auth/reset-password", async (req, res) => {
-  const { token, password } = req.body || {};
+router.post("/api/auth/reset-password", authLimiter, async (req, res) => {
+  const token = clipString(req.body?.token, 200);
+  const password = String(req.body?.password || "");
+  if (!token) return res.status(400).json({ error: "Token gerekli." });
+  if (password.length < 6) return res.status(400).json({ error: "Şifre en az 6 karakter olmalı." });
+  if (password.length > 128) return res.status(400).json({ error: "Geçersiz istek." });
   let conn;
   try {
     conn = await getConnection();
@@ -680,19 +1062,25 @@ router.post("/api/auth/reset-password", async (req, res) => {
 });
 
 router.get("/api/users", async (req, res) => {
-  const q = (req.query.q || "").trim().toLowerCase();
+  const q = validateSearchQuery(req.query.q || "", 80).toLowerCase();
+  if (!q) return res.json([]);
   const viewerId = getRequestUserId(req);
   let conn;
   try {
     conn = await getConnection();
+    const blockFilter = viewerId
+      ? ` AND user_id NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = :viewer)`
+      : "";
+    const searchBinds = { q_name: `%${q}%`, q_user: `%${q}%`, q_email: `%${q}%` };
+    if (viewerId) searchBinds.viewer = viewerId;
     const result = await conn.execute(
-      `SELECT user_id, email, display_name, username, banner_color, avatar_emoji, bio
+      `SELECT user_id, email, display_name, username, banner_color, avatar_emoji, bio, phone_verified
        FROM users
-       WHERE LOWER(display_name) LIKE :q_name
+       WHERE (LOWER(display_name) LIKE :q_name
           OR LOWER(username) LIKE :q_user
-          OR LOWER(email) LIKE :q_email
+          OR LOWER(email) LIKE :q_email)${blockFilter}
        FETCH FIRST 20 ROWS ONLY`,
-      { q_name: `%${q}%`, q_user: `%${q}%`, q_email: `%${q}%` }
+      searchBinds
     );
     const users = rowsToObjects(result.metaData, result.rows || []);
     const enriched = [];
@@ -754,17 +1142,35 @@ router.get("/api/users/:id", async (req, res) => {
   let conn;
   try {
     conn = await getConnection();
+    const isSelf = viewerId === req.params.id;
+    const cols = isSelf
+      ? `user_id, email, phone, display_name, username, banner_color, avatar_emoji, avatar_url, bio,
+         email_verified, phone_verified, google_id, auth_provider, kvkk_accepted_at`
+      : `user_id, display_name, username, banner_color, avatar_emoji, avatar_url, bio,
+         email_verified, phone_verified, auth_provider`;
     const result = await conn.execute(
-      `SELECT user_id, email, display_name, username, banner_color, avatar_emoji, bio
-       FROM users WHERE user_id = :id`,
+      `SELECT ${cols} FROM users WHERE user_id = :id`,
       { id: req.params.id }
     );
     if (!result.rows?.length) {
       return res.status(404).json({ error: "Kullanıcı bulunamadı" });
     }
-    const user = rowsToObjects(result.metaData, result.rows)[0];
+    const row = rowsToObjects(result.metaData, result.rows)[0];
     const stats = await getUserStats(conn, req.params.id, viewerId);
-    res.json({ user: { ...user, ...stats } });
+    const serialized = serializeUserRow(row, { isSelf });
+    const auth = enrichUserAuth(row, { isSelf });
+    const verification = verificationFromRow(row);
+    res.json({
+      user: {
+        ...serialized,
+        ...stats,
+        phone_verified: verification.phoneVerified ? 1 : 0,
+        is_verified: verification.isVerified,
+        auth_method_label: auth.authMethodLabel,
+        has_google_auth: auth.hasGoogleAuth,
+        can_link_google: auth.canLinkGoogle,
+      },
+    });
   } catch (e) {
     res.status(500).json({ error: e.message });
   } finally {
@@ -776,33 +1182,74 @@ router.put("/api/users/:id", async (req, res) => {
   const userId = getRequestUserId(req);
   if (!userId) return res.status(401).json({ error: "Giriş gerekli" });
   if (userId !== req.params.id) return res.status(403).json({ error: "Yetkisiz" });
+  if (!isValidId(req.params.id)) return res.status(400).json({ error: "Geçersiz kullanıcı." });
 
-  const { displayName, bio, bannerColor, avatarEmoji } = req.body || {};
+  const parsed = validateProfileUpdate(req.body || {});
+  const { displayName, username, bio, bannerColor, avatarEmoji } = parsed.data;
+  if (displayName !== undefined && displayName.length < 2) {
+    return res.status(400).json({ error: "Görünen ad en az 2 karakter olmalı." });
+  }
+  if (username !== undefined) {
+    const cleanUsername = username
+      .toLowerCase()
+      .replace(/[^a-z0-9_]/g, "_")
+      .replace(/_+/g, "_")
+      .slice(0, 20);
+    if (cleanUsername.length < 3) {
+      return res.status(400).json({ error: "Kullanıcı adı en az 3 karakter olmalı." });
+    }
+  }
   let conn;
   try {
     conn = await getConnection();
+    if (username !== undefined) {
+      const cleanUsername = username
+        .toLowerCase()
+        .replace(/[^a-z0-9_]/g, "_")
+        .replace(/_+/g, "_")
+        .slice(0, 20);
+      const dup = await conn.execute(
+        `SELECT user_id FROM users WHERE LOWER(username) = :username AND user_id != :id`,
+        { username: cleanUsername, id: userId }
+      );
+      if (dup.rows?.length) {
+        return res.status(409).json({ error: "Bu kullanıcı adı alınmış." });
+      }
+    }
     await conn.execute(
       `UPDATE users
-       SET display_name = :display_name,
-           bio = :bio,
-           banner_color = :banner_color,
-           avatar_emoji = :avatar_emoji
+       SET display_name = COALESCE(:display_name, display_name),
+           username = COALESCE(:username, username),
+           bio = COALESCE(:bio, bio),
+           banner_color = COALESCE(:banner_color, banner_color),
+           avatar_emoji = COALESCE(:avatar_emoji, avatar_emoji)
        WHERE user_id = :user_id`,
       {
         user_id: userId,
-        display_name: displayName || "",
-        bio: bio || "",
-        banner_color: bannerColor || "#c45c26",
-        avatar_emoji: avatarEmoji || "🍳",
+        display_name: displayName ?? null,
+        username:
+          username !== undefined
+            ? username
+                .toLowerCase()
+                .replace(/[^a-z0-9_]/g, "_")
+                .replace(/_+/g, "_")
+                .slice(0, 20)
+            : null,
+        bio: bio ?? null,
+        banner_color: bannerColor ?? null,
+        avatar_emoji: avatarEmoji ?? null,
       },
       { autoCommit: true }
     );
     const result = await conn.execute(
-      `SELECT user_id, email, display_name, username, banner_color, avatar_emoji, bio
+      `SELECT user_id, email, phone, display_name, username, banner_color, avatar_emoji, avatar_url, bio,
+              email_verified, phone_verified, google_id, auth_provider, kvkk_accepted_at
        FROM users WHERE user_id = :id`,
       { id: userId }
     );
-    res.json({ user: rowsToObjects(result.metaData, result.rows || [])[0] });
+    const row = rowsToObjects(result.metaData, result.rows || [])[0];
+    const serialized = serializeUserRow(row, { isSelf: true });
+    res.json({ user: serialized });
   } catch (e) {
     res.status(500).json({ error: e.message });
   } finally {
@@ -815,25 +1262,40 @@ router.delete("/api/users/:id", async (req, res) => {
   if (!userId) return res.status(401).json({ error: "Giriş gerekli" });
   if (userId !== req.params.id) return res.status(403).json({ error: "Yetkisiz" });
 
-  const { password } = req.body || {};
-  if (!password) {
-    return res.status(400).json({ error: "Hesabı kapatmak için şifreni gir." });
-  }
+  const { password, googleIdToken } = req.body || {};
 
   let conn;
   try {
     conn = await getConnection();
     const result = await conn.execute(
-      `SELECT password_hash FROM users WHERE user_id = :id`,
+      `SELECT password_hash, google_id, auth_provider FROM users WHERE user_id = :id`,
       { id: userId }
     );
     if (!result.rows?.length) {
       return res.status(404).json({ error: "Kullanıcı bulunamadı" });
     }
     const row = rowsToObjects(result.metaData, result.rows)[0];
-    const valid = await verifyPassword(password, row.password_hash);
-    if (!valid) {
-      return res.status(401).json({ error: "Şifre hatalı" });
+    const authProvider = row.auth_provider || (row.google_id ? "google" : "local");
+    const hasGoogle = Boolean(row.google_id);
+
+    if (googleIdToken) {
+      const verified = await verifyGoogleAccountOwnership(conn, userId, googleIdToken);
+      if (!verified.ok) {
+        return res.status(401).json({ error: verified.error });
+      }
+    } else if (password) {
+      const valid = await verifyPassword(password, row.password_hash);
+      if (!valid) {
+        return res.status(401).json({ error: "Şifre hatalı" });
+      }
+    } else {
+      return res.status(400).json({
+        error: hasGoogle
+          ? "Hesabı kapatmak için şifreni gir veya Google ile doğrula."
+          : "Hesabı kapatmak için şifreni gir.",
+        requiresGoogle: hasGoogle,
+        authProvider,
+      });
     }
 
     deleteUserUploads(userId);
@@ -852,6 +1314,10 @@ router.get("/api/users/:id/recipes", async (req, res) => {
   let conn;
   try {
     conn = await getConnection();
+    const exists = await conn.execute(`SELECT 1 FROM users WHERE user_id = :id`, { id: req.params.id });
+    if (!exists.rows?.length) {
+      return res.status(404).json({ error: "Kullanıcı bulunamadı" });
+    }
     let sql = `
       SELECT r.*, u.display_name AS author_name, u.username AS author_username
       FROM recipes r
@@ -877,14 +1343,18 @@ router.get("/api/users/:id/follows", async (req, res) => {
   let conn;
   try {
     conn = await getConnection();
+    const exists = await conn.execute(`SELECT 1 FROM users WHERE user_id = :id`, { id: req.params.id });
+    if (!exists.rows?.length) {
+      return res.status(404).json({ error: "Kullanıcı bulunamadı" });
+    }
     const sql =
       type === "following"
-        ? `SELECT u.user_id, u.email, u.display_name, u.username, u.banner_color, u.avatar_emoji, u.bio
+        ? `SELECT u.user_id, u.email, u.display_name, u.username, u.banner_color, u.avatar_emoji, u.bio, u.phone_verified
            FROM user_follows f
            JOIN users u ON u.user_id = f.following_id
            WHERE f.follower_id = :id
            ORDER BY f.created_at DESC`
-        : `SELECT u.user_id, u.email, u.display_name, u.username, u.banner_color, u.avatar_emoji, u.bio
+        : `SELECT u.user_id, u.email, u.display_name, u.username, u.banner_color, u.avatar_emoji, u.bio, u.phone_verified
            FROM user_follows f
            JOIN users u ON u.user_id = f.follower_id
            WHERE f.following_id = :id
@@ -913,6 +1383,10 @@ router.post("/api/users/:id/follow", async (req, res) => {
     conn = await getConnection();
     if (userId === req.params.id) {
       return res.status(400).json({ error: "Kendini takip edemezsin." });
+    }
+    const target = await conn.execute(`SELECT 1 FROM users WHERE user_id = :id`, { id: req.params.id });
+    if (!target.rows?.length) {
+      return res.status(404).json({ error: "Kullanıcı bulunamadı" });
     }
     const existing = await conn.execute(
       `SELECT 1 FROM user_follows WHERE follower_id = :follower AND following_id = :following`,
@@ -955,6 +1429,84 @@ router.delete("/api/users/:id/follow", async (req, res) => {
       { autoCommit: true }
     );
     res.json({ following: false });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  } finally {
+    if (conn) await conn.close();
+  }
+});
+
+router.get("/api/me/blocks", async (req, res) => {
+  const userId = getRequestUserId(req);
+  if (!userId) return res.status(401).json({ error: "Giriş gerekli" });
+  let conn;
+  try {
+    conn = await getConnection();
+    const result = await conn.execute(
+      `SELECT u.user_id, u.display_name, u.username, u.avatar_emoji, u.banner_color
+       FROM user_blocks b
+       JOIN users u ON u.user_id = b.blocked_id
+       WHERE b.blocker_id = :id
+       ORDER BY b.created_at DESC`,
+      { id: userId }
+    );
+    res.json(rowsToObjects(result.metaData, result.rows || []));
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  } finally {
+    if (conn) await conn.close();
+  }
+});
+
+router.post("/api/users/:id/block", async (req, res) => {
+  const userId = getRequestUserId(req);
+  if (!userId) return res.status(401).json({ error: "Giriş gerekli" });
+  if (userId === req.params.id) {
+    return res.status(400).json({ error: "Kendini engelleyemezsin." });
+  }
+  let conn;
+  try {
+    conn = await getConnection();
+    const existing = await conn.execute(
+      `SELECT 1 FROM user_blocks WHERE blocker_id = :blocker AND blocked_id = :blocked`,
+      { blocker: userId, blocked: req.params.id }
+    );
+    if (!existing.rows?.length) {
+      await conn.execute(
+        `INSERT INTO user_blocks (blocker_id, blocked_id) VALUES (:blocker, :blocked)`,
+        { blocker: userId, blocked: req.params.id },
+        { autoCommit: false }
+      );
+    }
+    // Engelleyince karşılıklı takip ilişkilerini kaldır.
+    await conn.execute(
+      `DELETE FROM user_follows
+       WHERE (follower_id = :a AND following_id = :b)
+          OR (follower_id = :b AND following_id = :a)`,
+      { a: userId, b: req.params.id },
+      { autoCommit: false }
+    );
+    await conn.commit();
+    res.json({ blocked: true });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  } finally {
+    if (conn) await conn.close();
+  }
+});
+
+router.delete("/api/users/:id/block", async (req, res) => {
+  const userId = getRequestUserId(req);
+  if (!userId) return res.status(401).json({ error: "Giriş gerekli" });
+  let conn;
+  try {
+    conn = await getConnection();
+    await conn.execute(
+      `DELETE FROM user_blocks WHERE blocker_id = :blocker AND blocked_id = :blocked`,
+      { blocker: userId, blocked: req.params.id },
+      { autoCommit: true }
+    );
+    res.json({ blocked: false });
   } catch (e) {
     res.status(500).json({ error: e.message });
   } finally {
@@ -1006,12 +1558,12 @@ router.get("/api/me/collection", async (req, res) => {
     const counts = await getCollectionCounts(conn, userId);
 
     const collectionQueries = {
-      saved: {
+      liked: {
         sql: `SELECT r.*, u.display_name AS author_name, u.username AS author_username
               FROM recipes r
               JOIN users u ON u.user_id = r.user_id
-              JOIN user_saved_recipes s ON s.recipe_id = r.recipe_id
-              WHERE s.user_id = :user_id`,
+              JOIN user_liked_recipes l ON l.recipe_id = r.recipe_id
+              WHERE l.user_id = :user_id`,
       },
       cooked: {
         sql: `SELECT r.*, u.display_name AS author_name, u.username AS author_username
@@ -1026,17 +1578,17 @@ router.get("/api/me/collection", async (req, res) => {
               JOIN users u ON u.user_id = r.user_id
               WHERE r.user_id = :user_id`,
       },
-      published: {
+      drafts: {
         sql: `SELECT r.*, u.display_name AS author_name, u.username AS author_username
               FROM recipes r
               JOIN users u ON u.user_id = r.user_id
-              WHERE r.user_id = :user_id AND r.status = 'PUBLISHED' AND r.is_private = 0`,
+              WHERE r.user_id = :user_id AND r.status = 'DRAFT'`,
       },
       private: {
         sql: `SELECT r.*, u.display_name AS author_name, u.username AS author_username
               FROM recipes r
               JOIN users u ON u.user_id = r.user_id
-              WHERE r.user_id = :user_id AND r.is_private = 1`,
+              WHERE r.user_id = :user_id AND r.is_private = 1 AND r.status = 'PUBLISHED'`,
       },
       all: {
         sql: `SELECT r.*, u.display_name AS author_name, u.username AS author_username
@@ -1044,8 +1596,8 @@ router.get("/api/me/collection", async (req, res) => {
               JOIN users u ON u.user_id = r.user_id
               WHERE r.user_id = :user_id
                  OR EXISTS (
-                   SELECT 1 FROM user_saved_recipes s
-                   WHERE s.user_id = :user_id AND s.recipe_id = r.recipe_id
+                   SELECT 1 FROM user_liked_recipes l
+                   WHERE l.user_id = :user_id AND l.recipe_id = r.recipe_id
                  )`,
       },
     };
@@ -1244,12 +1796,14 @@ router.get("/api/me/activity/count", async (req, res) => {
 router.get("/api/me/notifications", async (req, res) => {
   const userId = getRequestUserId(req);
   if (!userId) return res.status(401).json({ error: "Giriş gerekli" });
+  const limit = parseIntBounded(req.query.limit, { min: 1, max: 100, fallback: 40 });
+  const offset = parseIntBounded(req.query.offset, { min: 0, max: 10000, fallback: 0 });
   let conn;
   try {
     conn = await getConnection();
-    const notifications = await fetchNotifications(conn, userId);
+    const notifications = await fetchNotifications(conn, userId, limit, offset);
     const unread = await fetchUnreadNotificationCount(conn, userId);
-    res.json({ notifications, unread });
+    res.json({ notifications, unread, hasMore: notifications.length >= limit });
   } catch (e) {
     res.status(500).json({ error: e.message });
   } finally {
@@ -1410,6 +1964,23 @@ router.patch("/api/me/shopping-list/:id", async (req, res) => {
   }
 });
 
+router.delete("/api/me/shopping-list/all", async (req, res) => {
+  const userId = getRequestUserId(req);
+  if (!userId) return res.status(401).json({ error: "Giriş gerekli" });
+  let conn;
+  try {
+    conn = await getConnection();
+    await clearAllShoppingItems(conn, userId);
+    await conn.commit();
+    res.json({ ok: true });
+  } catch (e) {
+    if (conn) await conn.rollback();
+    res.status(500).json({ error: e.message });
+  } finally {
+    if (conn) await conn.close();
+  }
+});
+
 router.delete("/api/me/shopping-list/:id", async (req, res) => {
   const userId = getRequestUserId(req);
   if (!userId) return res.status(401).json({ error: "Giriş gerekli" });
@@ -1436,6 +2007,145 @@ router.delete("/api/me/shopping-list", async (req, res) => {
     await clearCheckedShoppingItems(conn, userId);
     await conn.commit();
     res.json({ ok: true });
+  } catch (e) {
+    if (conn) await conn.rollback();
+    res.status(500).json({ error: e.message });
+  } finally {
+    if (conn) await conn.close();
+  }
+});
+
+router.get("/api/me/pantry", async (req, res) => {
+  const userId = getRequestUserId(req);
+  if (!userId) return res.status(401).json({ error: "Giriş gerekli" });
+  let conn;
+  try {
+    conn = await getConnection();
+    const items = await fetchPantryItems(conn, userId);
+    res.json({ items });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  } finally {
+    if (conn) await conn.close();
+  }
+});
+
+router.put("/api/me/pantry", async (req, res) => {
+  const userId = getRequestUserId(req);
+  if (!userId) return res.status(401).json({ error: "Giriş gerekli" });
+  const items = Array.isArray(req.body?.items) ? req.body.items : [];
+  let conn;
+  try {
+    conn = await getConnection();
+    const saved = await replacePantryItems(conn, userId, items);
+    await conn.commit();
+    res.json({ items: saved });
+  } catch (e) {
+    if (conn) await conn.rollback();
+    res.status(500).json({ error: e.message });
+  } finally {
+    if (conn) await conn.close();
+  }
+});
+
+router.post("/api/me/pantry/merge", async (req, res) => {
+  const userId = getRequestUserId(req);
+  if (!userId) return res.status(401).json({ error: "Giriş gerekli" });
+  const items = Array.isArray(req.body?.items) ? req.body.items : [];
+  let conn;
+  try {
+    conn = await getConnection();
+    const saved = await mergePantryItems(conn, userId, items);
+    await conn.commit();
+    res.json({ items: saved });
+  } catch (e) {
+    if (conn) await conn.rollback();
+    res.status(500).json({ error: e.message });
+  } finally {
+    if (conn) await conn.close();
+  }
+});
+
+router.get("/api/me/recent-searches", async (req, res) => {
+  const userId = getRequestUserId(req);
+  if (!userId) return res.status(401).json({ error: "Giriş gerekli" });
+  const type = req.query.type || "recipes";
+  let conn;
+  try {
+    conn = await getConnection();
+    const items = await fetchRecentSearches(conn, userId, type);
+    res.json({ items, type: type === "users" ? "users" : "recipes" });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  } finally {
+    if (conn) await conn.close();
+  }
+});
+
+router.post("/api/me/recent-searches", async (req, res) => {
+  const userId = getRequestUserId(req);
+  if (!userId) return res.status(401).json({ error: "Giriş gerekli" });
+  const type = req.body?.type || "recipes";
+  const query = req.body?.query || req.body?.q || "";
+  let conn;
+  try {
+    conn = await getConnection();
+    const items = await addRecentSearch(conn, userId, type, query);
+    await conn.commit();
+    res.json({ items });
+  } catch (e) {
+    if (conn) await conn.rollback();
+    res.status(500).json({ error: e.message });
+  } finally {
+    if (conn) await conn.close();
+  }
+});
+
+router.delete("/api/me/recent-searches", async (req, res) => {
+  const userId = getRequestUserId(req);
+  if (!userId) return res.status(401).json({ error: "Giriş gerekli" });
+  const type = req.query.type || "recipes";
+  const query = req.query.q || req.query.query || "";
+  let conn;
+  try {
+    conn = await getConnection();
+    const items = query
+      ? await removeRecentSearch(conn, userId, type, query)
+      : await clearRecentSearches(conn, userId, type);
+    await conn.commit();
+    res.json({ items });
+  } catch (e) {
+    if (conn) await conn.rollback();
+    res.status(500).json({ error: e.message });
+  } finally {
+    if (conn) await conn.close();
+  }
+});
+
+router.get("/api/me/settings", async (req, res) => {
+  const userId = getRequestUserId(req);
+  if (!userId) return res.status(401).json({ error: "Giriş gerekli" });
+  let conn;
+  try {
+    conn = await getConnection();
+    const settings = await fetchUserSettings(conn, userId);
+    res.json({ settings });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  } finally {
+    if (conn) await conn.close();
+  }
+});
+
+router.patch("/api/me/settings", async (req, res) => {
+  const userId = getRequestUserId(req);
+  if (!userId) return res.status(401).json({ error: "Giriş gerekli" });
+  let conn;
+  try {
+    conn = await getConnection();
+    const settings = await updateUserSettings(conn, userId, req.body || {});
+    await conn.commit();
+    res.json({ settings });
   } catch (e) {
     if (conn) await conn.rollback();
     res.status(500).json({ error: e.message });

@@ -12,7 +12,7 @@
   <link rel="stylesheet" href="css/style.css" />
   <link rel="stylesheet" href="css/add-recipe.css" />
 </head>
-<body class="app-layout" data-page="add">
+<body class="app-layout has-topnav" data-page="add">
   <div id="sidebar-root"></div>
 
   <div class="app-main app-main--editor">
@@ -116,6 +116,14 @@
               </div>
             </div>
 
+            <div class="editor-nutrition" id="editor-nutrition">
+              <div class="editor-nutrition__head">
+                <h3>Besin değeri (tahmini)</h3>
+                <button type="button" class="btn btn--ghost btn--sm" id="btn-estimate-nutrition">Tahmin et</button>
+              </div>
+              <p class="editor-nutrition__hint" id="nutrition-preview">Malzemeleri girip tahmin et.</p>
+            </div>
+
             <ol class="editor-steps" id="steps-list"></ol>
 
             <div class="editor-panel__actions">
@@ -140,6 +148,7 @@
   <script src="js/ui.js"></script>
   <script src="js/store.js"></script>
   <script src="js/api.js"></script>
+  <script src="js/nutrition-client.js"></script>
   <script src="js/sidebar.js"></script>
   <script src="js/add.js"></script>
   <script src="js/chatbot.js"></script>

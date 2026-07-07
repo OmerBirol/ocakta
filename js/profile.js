@@ -1,10 +1,35 @@
 let profileUser = null;
-let activeTab = "recipes";
 let followers = [];
 let followingUsers = [];
+let profileBlocked = false;
+let myBlockedUsers = [];
+
+function mapBlockedUserRow(row) {
+  return {
+    id: row.user_id || row.id,
+    displayName: row.display_name || row.displayName || "",
+    username: row.username || "",
+    avatarEmoji: row.avatar_emoji || row.avatarEmoji || "🍳",
+    bannerColor: row.banner_color || row.bannerColor || "#c45c26",
+  };
+}
 
 function isSameUserId(a, b) {
   return a != null && b != null && String(a) === String(b);
+}
+
+function profileInitials(name) {
+  const parts = String(name || "?").trim().split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+  return (parts[0]?.[0] || "?").toUpperCase();
+}
+
+function renderProfileNotFound(root) {
+  root.innerHTML = `<div class="profile-empty-state">
+    <h3>Kullanıcı bulunamadı</h3>
+    <p>Bu hesap silinmiş veya hiç oluşturulmamış olabilir.</p>
+    <a href="explore.html" class="btn btn--primary">Keşfet</a>
+  </div>`;
 }
 
 async function initProfile() {
@@ -23,30 +48,67 @@ async function initProfile() {
   }
 
   await ensureStoreLoaded();
+  if (isSameUserId(getCurrentUser()?.id, id)) {
+    await refreshVerificationStatus().catch(() => null);
+  }
   const profileResult = await fetchUserProfileFromApi(id).catch(() => ({ offline: true }));
+
+  if (profileResult.notFound) {
+    removeUserFromLocalCache(id);
+    renderProfileNotFound(root);
+    return;
+  }
+
   if (!profileResult.offline && profileResult.user) {
     cacheUserLocally({ ...profileResult.user, ...profileResult.stats });
   }
-  const [followersResult, followingResult] = await Promise.all([
+
+  const [followersResult, followingResult, blocksResult] = await Promise.all([
     fetchUserFollowsFromApi(id, "followers").catch(() => ({ offline: true, users: [] })),
     fetchUserFollowsFromApi(id, "following").catch(() => ({ offline: true, users: [] })),
+    isLoggedIn() && getCurrentUser()?.id !== id
+      ? fetchBlockedUsersFromApi().catch(() => ({ offline: true, users: [] }))
+      : Promise.resolve({ users: [] }),
   ]);
+
+  if (followersResult.notFound || followingResult.notFound) {
+    removeUserFromLocalCache(id);
+    renderProfileNotFound(root);
+    return;
+  }
+
   followers = followersResult.offline ? [] : followersResult.users;
   followingUsers = followingResult.offline ? [] : followingResult.users;
+  if (!blocksResult.offline) {
+    profileBlocked = (blocksResult.users || []).some(
+      (u) => String(u.user_id || u.id) === String(id)
+    );
+  }
   followers.forEach(cacheUserLocally);
   followingUsers.forEach(cacheUserLocally);
-  profileUser = getUserById(id);
+
   if (!profileResult.offline && profileResult.user) {
     profileUser = {
-      ...profileUser,
       ...profileResult.user,
+      phoneVerified: Boolean(profileResult.user.phoneVerified),
       isFollowing: Boolean(profileResult.stats?.isFollowing),
-      followerCount: profileResult.stats?.followerCount ?? profileUser?.followerCount,
-      followingCount: profileResult.stats?.followingCount ?? profileUser?.followingCount,
+      followerCount: profileResult.stats?.followerCount ?? profileResult.user.followerCount,
+      followingCount: profileResult.stats?.followingCount ?? profileResult.user.followingCount,
     };
+  } else if (profileResult.offline && useSeedFallback()) {
+    profileUser = getUserById(id);
+  } else if (profileResult.offline) {
+    root.innerHTML = `<p class="error-msg">Profil yüklenemedi. Bağlantını kontrol edip tekrar dene.</p>`;
+    return;
+  } else {
+    removeUserFromLocalCache(id);
+    renderProfileNotFound(root);
+    return;
   }
+
   if (!profileUser) {
-    root.innerHTML = `<p class="error-msg">Kullanıcı bulunamadı. <a href="index.html">Ana sayfa</a></p>`;
+    removeUserFromLocalCache(id);
+    renderProfileNotFound(root);
     return;
   }
 
@@ -58,63 +120,74 @@ async function renderProfile() {
   const root = document.getElementById("profile-root");
   const current = getCurrentUser();
   const isOwn = isSameUserId(current?.id, profileUser.id);
-  const recipesResult = await fetchUserRecipesFromApi(profileUser.id, isOwn).catch(() => ({ offline: true, recipes: [] }));
-  const recipes = recipesResult.offline ? getRecipesByAuthorId(profileUser.id) : recipesResult.recipes;
-  if (!recipesResult.offline) recipeCache = mergeRecipeCache(recipes);
-  const cooked = getCookedIds()
-    .map((id) => getRecipeById(id))
-    .filter(Boolean);
+
+  myBlockedUsers = [];
+  if (isOwn && isLoggedIn()) {
+    const blocksResult = await fetchBlockedUsersFromApi().catch(() => ({ offline: true, users: [] }));
+    if (!blocksResult.offline) {
+      myBlockedUsers = (blocksResult.users || []).map(mapBlockedUserRow);
+    }
+  }
 
   root.innerHTML = `
-    <div class="profile-banner" style="background:${profileUser.bannerColor}"></div>
-    <div class="profile-body">
-      <div class="profile-avatar" style="background:${profileUser.bannerColor}">
-        ${profileUser.avatarEmoji || "🍳"}
+    ${!isOwn ? `<div class="profile-toolbar"><a href="explore.html" class="profile-back-link">Geri</a></div>` : ""}
+    <div class="profile-hero">
+      <div class="profile-banner" style="background:${profileUser.bannerColor}"></div>
+      <div class="profile-avatar-wrap">
+        <div class="profile-avatar" style="background:${profileUser.bannerColor}" aria-hidden="true">
+          <span class="profile-avatar__initials">${profileInitials(profileUser.displayName)}</span>
+        </div>
       </div>
+    </div>
+    <div class="profile-body">
 
-      <h1 class="profile-name">${profileUser.displayName}</h1>
-      <p class="profile-username">@${profileUser.username}</p>
-      ${profileUser.bio ? `<p class="profile-bio">${profileUser.bio}</p>` : ""}
+      <div class="profile-name-row">
+        <h1 class="profile-name">${escapeProfileHtml(profileUser.displayName)}</h1>
+        ${isAccountVerified(profileUser) ? renderVerifiedBadgeHtml() : ""}
+      </div>
+      <p class="profile-username">@${escapeProfileHtml(profileUser.username)}</p>
+      ${profileUser.bio ? `<p class="profile-bio">${escapeProfileHtml(profileUser.bio)}</p>` : ""}
 
       <div class="profile-stats">
-        <span><strong>${getFollowingCount(profileUser.id)}</strong> Takip</span>
-        <span><strong>${getFollowerCount(profileUser.id)}</strong> Takipçi</span>
+        <a href="follows.html?id=${profileUser.id}&type=following" class="profile-stat-link"><strong>${getFollowingCount(profileUser.id)}</strong> Takip</a>
+        <a href="follows.html?id=${profileUser.id}&type=followers" class="profile-stat-link"><strong>${getFollowerCount(profileUser.id)}</strong> Takipçi</a>
       </div>
 
       <div class="profile-actions" id="profile-actions">
         ${renderProfileActions(isOwn)}
       </div>
 
+      ${
+        !isOwn && profileBlocked
+          ? `<div class="profile-blocked-banner" role="status">
+              <p>Bu kullanıcıyı engelledin. Tarifleri sana gösterilmiyor.</p>
+              <button type="button" class="btn btn--primary btn--sm" id="unblock-banner-btn">Engeli kaldır</button>
+            </div>`
+          : ""
+      }
+
       <div class="profile-connections">
         ${renderConnectionBlock("Takip Ettikleri", followingUsers, "Bu kullanıcı henüz kimseyi takip etmiyor.")}
         ${renderConnectionBlock("Takipçileri", followers, "Henüz takipçi yok.")}
       </div>
 
-      <div class="profile-tabs">
-        <button class="profile-tab ${activeTab === "recipes" ? "profile-tab--active" : ""}" data-tab="recipes">
-          Tarifler (${recipes.length})
-        </button>
-        <button class="profile-tab ${activeTab === "cooked" ? "profile-tab--active" : ""}" data-tab="cooked">
-          Pişirdiklerim (${isOwn ? cooked.length : 0})
-        </button>
-      </div>
-
-      <div class="profile-content" id="profile-content"></div>
+      ${isOwn ? renderBlockedSection(myBlockedUsers) : ""}
     </div>
   `;
 
   bindProfileEvents(isOwn);
-  renderProfileTab(recipes, cooked, isOwn);
+}
+
+function renderVerifiedBadge(size = "") {
+  return renderVerifiedBadgeHtml(size);
 }
 
 function renderProfileActions(isOwn) {
   if (isOwn) {
     return `
       <div class="profile-actions__row">
-        <a href="add.html" class="btn btn--primary profile-action-btn">Tarif Oluştur</a>
         <button type="button" class="btn btn--ghost profile-action-btn" id="edit-profile-btn">Profili Düzenle</button>
       </div>
-      <button type="button" class="btn btn--danger-text profile-action-btn profile-action-btn--danger" id="delete-account-btn">Hesabı Kapat</button>
     `;
   }
 
@@ -124,9 +197,14 @@ function renderProfileActions(isOwn) {
 
   const following = profileUser.isFollowing ?? isFollowing(profileUser.id);
   return `
-    <button type="button" class="btn ${following ? "btn--ghost" : "btn--primary"} profile-action-btn" id="follow-profile-btn">
-      ${following ? "Takiptesin" : "Takip Et"}
-    </button>
+    <div class="profile-actions__row">
+      <button type="button" class="btn ${following ? "btn--ghost" : "btn--primary"} profile-action-btn" id="follow-profile-btn">
+        ${following ? "Takiptesin" : "Takip Et"}
+      </button>
+      <button type="button" class="btn btn--ghost profile-action-btn ${profileBlocked ? "" : "btn--danger-text"}" id="block-profile-btn">
+        ${profileBlocked ? "Engeli kaldır" : "Engelle"}
+      </button>
+    </div>
   `;
 }
 
@@ -141,10 +219,10 @@ function renderConnectionBlock(title, users, emptyText) {
                 .map(
                   (user) => `
                 <a href="profile.html?id=${user.id}" class="profile-connection-item">
-                  <span class="profile-connection-item__avatar" style="background:${user.bannerColor || "#c45c26"}">${user.avatarEmoji || "🍳"}</span>
+                  <span class="profile-connection-item__avatar" style="background:${user.bannerColor || "#c45c26"}">${profileInitials(user.displayName)}</span>
                   <span class="profile-connection-item__meta">
-                    <strong>${user.displayName}</strong>
-                    <span>@${user.username}</span>
+                    <strong>${escapeProfileHtml(user.displayName)}${isAccountVerified(user) ? renderVerifiedBadgeHtml("profile-verified-badge--sm") : ""}</strong>
+                    <span>@${escapeProfileHtml(user.username)}</span>
                   </span>
                 </a>`
                 )
@@ -156,14 +234,36 @@ function renderConnectionBlock(title, users, emptyText) {
   `;
 }
 
-function bindProfileEvents(isOwn) {
-  document.querySelectorAll(".profile-tab").forEach((tab) => {
-    tab.addEventListener("click", () => {
-      activeTab = tab.dataset.tab;
-      renderProfile();
-    });
-  });
+function renderBlockedSection(users) {
+  return `
+    <section class="profile-connection-card profile-blocked-section">
+      <h3>Engellenenler</h3>
+      ${
+        users.length
+          ? `<div class="profile-connection-list">
+              ${users
+                .map(
+                  (user) => `
+                <div class="profile-blocked-item">
+                  <a href="profile.html?id=${user.id}" class="profile-connection-item">
+                    <span class="profile-connection-item__avatar" style="background:${user.bannerColor || "#c45c26"}">${profileInitials(user.displayName)}</span>
+                    <span class="profile-connection-item__meta">
+                      <strong>${escapeProfileHtml(user.displayName)}${isAccountVerified(user) ? renderVerifiedBadgeHtml("profile-verified-badge--sm") : ""}</strong>
+                      <span>@${escapeProfileHtml(user.username)}</span>
+                    </span>
+                  </a>
+                  <button type="button" class="btn btn--ghost btn--sm profile-unblock-btn" data-id="${user.id}">Engeli kaldır</button>
+                </div>`
+                )
+                .join("")}
+            </div>`
+          : `<p class="profile-connection-empty">Engellediğin kimse yok.</p>`
+      }
+    </section>
+  `;
+}
 
+function bindProfileEvents(isOwn) {
   document.getElementById("follow-profile-btn")?.addEventListener("click", async () => {
     const btn = document.getElementById("follow-profile-btn");
     if (btn?.disabled) return;
@@ -190,12 +290,63 @@ function bindProfileEvents(isOwn) {
     await renderProfile();
   });
 
-  document.getElementById("edit-profile-btn")?.addEventListener("click", () => {
-    openProfileEditModal();
+  document.getElementById("block-profile-btn")?.addEventListener("click", async () => {
+    if (!requireAuthAction("Engellemek için giriş yap")) return;
+    const btn = document.getElementById("block-profile-btn");
+    if (btn?.disabled) return;
+    btn.disabled = true;
+    try {
+      if (profileBlocked) {
+        await unblockUserInApi(profileUser.id);
+        profileBlocked = false;
+        showToast("Engel kaldırıldı", "success");
+      } else {
+        const ok = await confirmDialog({
+          title: "Kullanıcıyı engelle",
+          message: `${profileUser.displayName} kullanıcısını engellemek istediğine emin misin?`,
+          confirmLabel: "Engelle",
+          danger: true,
+        });
+        if (!ok) {
+          btn.disabled = false;
+          return;
+        }
+        await blockUserInApi(profileUser.id);
+        profileBlocked = true;
+        showToast("Kullanıcı engellendi", "success");
+      }
+      await renderProfile();
+    } catch (err) {
+      showToast(err.message, "error");
+      btn.disabled = false;
+    }
   });
 
-  document.getElementById("delete-account-btn")?.addEventListener("click", () => {
-    openDeleteAccountModal();
+  document.getElementById("unblock-banner-btn")?.addEventListener("click", async () => {
+    document.getElementById("block-profile-btn")?.click();
+  });
+
+  document.querySelectorAll(".profile-unblock-btn").forEach((btn) => {
+    btn.addEventListener("click", async (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const userId = btn.dataset.id;
+      if (!userId) return;
+      btn.disabled = true;
+      try {
+        await unblockUserInApi(userId);
+        if (String(userId) === String(profileUser.id)) profileBlocked = false;
+        showToast("Engel kaldırıldı", "success");
+        await renderProfile();
+      } catch (err) {
+        showToast(err.message, "error");
+        btn.disabled = false;
+      }
+    });
+  });
+
+  document.getElementById("edit-profile-btn")?.addEventListener("click", () => {
+    openProfileEditModal();
   });
 }
 
@@ -206,6 +357,10 @@ function openProfileEditModal() {
   openModal({
     title: "Profili Düzenle",
     bodyHtml: `
+      <div class="form-field">
+        <label for="edit-username">Kullanıcı adı</label>
+        <input id="edit-username" type="text" value="${escapeProfileHtml(user.username || "")}" maxlength="20" pattern="[a-zA-Z0-9_]{3,20}" required />
+      </div>
       <div class="form-field">
         <label for="edit-display-name">Görünen ad</label>
         <input id="edit-display-name" type="text" value="${escapeProfileHtml(user.displayName)}" maxlength="60" required />
@@ -231,6 +386,7 @@ function openProfileEditModal() {
     `,
     onSubmit: async (overlay) => {
       const displayName = overlay.querySelector("#edit-display-name").value.trim();
+      const username = overlay.querySelector("#edit-username").value.trim();
       const bio = overlay.querySelector("#edit-bio").value.trim();
       const bannerColor = overlay.querySelector("#edit-banner-color").value;
       const avatarEmoji = overlay.querySelector("#edit-avatar-emoji").value;
@@ -239,8 +395,12 @@ function openProfileEditModal() {
         showToast("Görünen ad gerekli.", "error");
         return false;
       }
+      if (!/^[a-zA-Z0-9_]{3,20}$/.test(username)) {
+        showToast("Kullanıcı adı 3-20 karakter, harf/rakam/alt çizgi olmalı.", "error");
+        return false;
+      }
 
-      const result = await updateProfile({ displayName, bio, bannerColor, avatarEmoji });
+      const result = await updateProfile({ displayName, username, bio, bannerColor, avatarEmoji });
       if (!result.ok) {
         showToast(result.error, "error");
         return false;
@@ -263,88 +423,11 @@ function openProfileEditModal() {
   });
 }
 
-function openDeleteAccountModal() {
-  openModal({
-    title: "Hesabı Kapat",
-    bodyHtml: `
-      <p class="modal-warning">Bu işlem geri alınamaz. Tüm tariflerin, beğenilerin ve takip verilerin silinir.</p>
-      <div class="form-field">
-        <label for="delete-account-password">Şifreni doğrula</label>
-        <input id="delete-account-password" type="password" autocomplete="current-password" required />
-      </div>
-    `,
-    submitLabel: "Hesabı Kalıcı Olarak Sil",
-    submitClass: "btn--danger",
-    onSubmit: async (overlay) => {
-      const password = overlay.querySelector("#delete-account-password").value;
-      if (!password) {
-        showToast("Şifreni gir.", "error");
-        return false;
-      }
-      const result = await deleteAccount(password);
-      if (!result.ok) {
-        showToast(result.error, "error");
-        return false;
-      }
-      showToast("Hesabın kapatıldı. Görüşmek üzere.", "success");
-      window.location.href = "index.html";
-      return true;
-    },
-  });
-}
-
 function escapeProfileHtml(value) {
   return String(value)
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/"/g, "&quot;");
-}
-
-function renderProfileTab(recipes, cooked, isOwn) {
-  const content = document.getElementById("profile-content");
-
-  if (activeTab === "cooked") {
-    if (!isOwn) {
-      content.innerHTML = `<p class="profile-empty">Bu sekme sadece kendi profilinde görünür.</p>`;
-      return;
-    }
-    if (cooked.length === 0) {
-      content.innerHTML = renderEmptyState(
-        "Henüz pişirdiğin tarif yok",
-        "Tariflere girip Pişirdim butonuna bas.",
-        "Keşfet",
-        "explore.html"
-      );
-      return;
-    }
-    content.innerHTML = `<div class="recipe-grid">${cooked.map(renderRecipeCard).join("")}</div>`;
-    return;
-  }
-
-  if (recipes.length === 0) {
-    content.innerHTML = renderEmptyState(
-      isOwn ? "İlk tarifini oluştur!" : "Henüz tarif paylaşmamış",
-      isOwn
-        ? "Bugün ne pişirdiğini paylaş, burada görünsün."
-        : `${profileUser.displayName} henüz tarif eklememiş.`,
-      isOwn ? "Tarif Oluştur" : "Keşfet",
-      isOwn ? "add.html" : "explore.html"
-    );
-    return;
-  }
-
-  content.innerHTML = `<div class="recipe-grid">${recipes.map(renderRecipeCard).join("")}</div>`;
-}
-
-function renderEmptyState(title, desc, cta, href) {
-  return `
-    <div class="profile-empty-state">
-      <span class="profile-empty-state__icon">🍽️</span>
-      <h3>${title}</h3>
-      <p>${desc}</p>
-      <a href="${href}" class="btn btn--primary">${cta}</a>
-    </div>
-  `;
 }
 
 document.addEventListener("DOMContentLoaded", initProfile);

@@ -23,8 +23,8 @@
       description: "Şef profili, tarifler ve takipçiler.",
     },
     collection: {
-      title: "Koleksiyonum — Ocakta",
-      description: "Kaydettiğin ve paylaştığın tarifler.",
+      title: "Tarif Defterim — Ocakta",
+      description: "Beğendiğin, pişirdiğin ve kendi tariflerin.",
     },
     add: {
       title: "Tarif Paylaş — Ocakta",

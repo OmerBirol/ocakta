@@ -12,13 +12,27 @@ const API_BASE = getApiBase();
 
 function mapApiUser(row) {
   if (!row) return null;
+  const emailVerified =
+    row.email_verified === 1 || row.email_verified === true || row.emailVerified === true;
+  const phoneVerified =
+    row.phone_verified === 1 ||
+    row.phone_verified === true ||
+    row.phoneVerified === true ||
+    row.is_verified === 1 ||
+    row.is_verified === true ||
+    row.isVerified === true;
+  const email = row.email && String(row.email).includes("@phone.ocakta.local") ? null : row.email;
+  const hasGoogleAuth = Boolean(row.has_google_auth ?? row.hasGoogleAuth ?? row.google_id);
+  const authProvider = row.auth_provider || row.authProvider || (hasGoogleAuth ? "google" : "local");
   return {
     id: row.user_id || row.id,
-    email: row.email,
+    email,
+    phone: row.phone || null,
     displayName: row.display_name || row.displayName,
     username: row.username,
     bannerColor: row.banner_color || row.bannerColor || "#c45c26",
-    avatarEmoji: row.avatar_emoji || row.avatarEmoji || "🍳",
+    avatarEmoji: row.avatar_emoji || row.avatarEmoji || "",
+    avatarUrl: row.avatar_url || row.avatarUrl || null,
     bio: row.bio || "",
     followerCount: row.follower_count ?? row.followerCount,
     followingCount: row.following_count ?? row.followingCount,
@@ -26,6 +40,14 @@ function mapApiUser(row) {
     totalLikes: row.total_likes ?? row.totalLikes,
     engagement: row.engagement ?? undefined,
     isFollowing: row.is_following ?? row.isFollowing,
+    emailVerified,
+    phoneVerified,
+    isVerified: phoneVerified,
+    hasGoogleAuth,
+    authProvider,
+    authMethodLabel: row.auth_method_label || row.authMethodLabel || "",
+    canLinkGoogle: Boolean(row.can_link_google ?? row.canLinkGoogle),
+    kvkkAcceptedAt: row.kvkk_accepted_at || row.kvkkAcceptedAt || null,
   };
 }
 
@@ -69,7 +91,9 @@ async function apiRequest(path, options = {}) {
     const res = await fetch(`${API_BASE}${path}`, { ...options, headers });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
-      throw new Error(err.error || `API hatası: ${res.status}`);
+      const error = new Error(err.error || `API hatası: ${res.status}`);
+      error.status = res.status;
+      throw error;
     }
     return await res.json();
   } catch (e) {
@@ -80,11 +104,11 @@ async function apiRequest(path, options = {}) {
   }
 }
 
-async function loginToApi(email, password) {
+async function loginToApi(login, password) {
   try {
     const result = await apiRequest("/auth/login", {
       method: "POST",
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify({ login, password }),
     });
     if (result.offline) return { offline: true };
     return { user: mapApiUser(result.user), token: result.token };
@@ -93,17 +117,93 @@ async function loginToApi(email, password) {
   }
 }
 
-async function registerToApi({ email, password, displayName, username }) {
+async function fetchGoogleConfig() {
   try {
-    const result = await apiRequest("/auth/register", {
+    const result = await apiRequest("/auth/google/config");
+    if (result.offline) return { enabled: false };
+    return result;
+  } catch {
+    return { enabled: false };
+  }
+}
+
+async function googleAuthToApi({ idToken, intent, kvkkAccepted }) {
+  try {
+    const result = await apiRequest("/auth/google", {
       method: "POST",
-      body: JSON.stringify({ email, password, displayName, username }),
+      body: JSON.stringify({ idToken, intent, kvkkAccepted }),
     });
     if (result.offline) return { offline: true };
-    return { user: mapApiUser(result.user), token: result.token };
+    return {
+      user: mapApiUser(result.user),
+      token: result.token,
+      isNewUser: result.isNewUser,
+    };
   } catch (e) {
     return { error: e.message };
   }
+}
+
+async function linkGoogleToApi(idToken) {
+  try {
+    const result = await apiRequest("/auth/google/link", {
+      method: "POST",
+      body: JSON.stringify({ idToken }),
+    });
+    if (result.offline) return { offline: true };
+    return { user: mapApiUser(result.user) };
+  } catch (e) {
+    return { error: e.message };
+  }
+}
+
+async function registerToApi({ registerMethod, email, phone, password, displayName, username, kvkkAccepted }) {
+  try {
+    const result = await apiRequest("/auth/register", {
+      method: "POST",
+      body: JSON.stringify({ registerMethod, email, phone, password, displayName, username, kvkkAccepted }),
+    });
+    if (result.offline) return { offline: true };
+    return {
+      user: mapApiUser(result.user),
+      token: result.token,
+      needsVerification: result.needsVerification,
+      verifyChannel: result.verifyChannel,
+      devCode: result.devCode,
+    };
+  } catch (e) {
+    return { error: e.message };
+  }
+}
+
+async function verifyAccountCodeApi(code) {
+  const result = await apiRequest("/auth/verify", {
+    method: "POST",
+    body: JSON.stringify({ code }),
+  });
+  if (result.offline) return { offline: true };
+  return result;
+}
+
+async function resendVerificationCodeApi() {
+  const result = await apiRequest("/auth/resend-code", { method: "POST", body: "{}" });
+  if (result.offline) return { offline: true };
+  return result;
+}
+
+async function fetchVerificationStatusApi() {
+  const result = await apiRequest("/auth/verification-status");
+  if (result.offline) return { offline: true };
+  return result;
+}
+
+async function requestPhoneVerificationApi(phone) {
+  const result = await apiRequest("/auth/request-phone-verification", {
+    method: "POST",
+    body: JSON.stringify({ phone }),
+  });
+  if (result.offline) return { offline: true };
+  return result;
 }
 
 async function requestPasswordResetApi(email) {
@@ -164,34 +264,72 @@ async function fetchRecipeFromApi(id) {
 }
 
 async function fetchUsersFromApi(query = "") {
-  const result = await apiRequest(`/users?q=${encodeURIComponent(query)}`);
-  if (result.offline) return { offline: true, users: [] };
-  return { users: result.map(mapApiUser) };
+  try {
+    const result = await apiRequest(`/users?q=${encodeURIComponent(query)}`);
+    if (result.offline) return { offline: true, users: [] };
+    return { users: result.map(mapApiUser) };
+  } catch (e) {
+    if (e.message?.includes("Failed to fetch") || e.message?.includes("NetworkError")) {
+      return { offline: true, users: [] };
+    }
+    throw e;
+  }
 }
 
 async function fetchFeaturedChefsFromApi(limit = 6) {
-  const result = await apiRequest(`/users/featured?limit=${limit}`);
-  if (result.offline) return { offline: true, users: [] };
-  return { users: (Array.isArray(result) ? result : []).map(mapApiUser) };
+  try {
+    const result = await apiRequest(`/users/featured?limit=${limit}`);
+    if (result.offline) return { offline: true, users: [] };
+    return { users: (Array.isArray(result) ? result : []).map(mapApiUser) };
+  } catch (e) {
+    if (e.message?.includes("Failed to fetch") || e.message?.includes("NetworkError")) {
+      return { offline: true, users: [] };
+    }
+    throw e;
+  }
 }
 
 async function fetchUserProfileFromApi(userId) {
-  const result = await apiRequest(`/users/${userId}`);
-  if (result.offline) return { offline: true };
-  return { user: mapApiUser(result.user), stats: result.user };
+  try {
+    const result = await apiRequest(`/users/${userId}`);
+    if (result.offline) return { offline: true };
+    return { user: mapApiUser(result.user), stats: result.user };
+  } catch (e) {
+    if (e.status === 404) return { notFound: true, error: e.message };
+    if (e.message?.includes("Failed to fetch") || e.message?.includes("NetworkError")) {
+      return { offline: true };
+    }
+    throw e;
+  }
 }
 
 async function fetchUserRecipesFromApi(userId, includePrivate = false) {
   const qs = includePrivate ? "?includePrivate=1" : "";
-  const result = await apiRequest(`/users/${userId}/recipes${qs}`);
-  if (result.offline) return { offline: true, recipes: [] };
-  return { recipes: result.map(mapApiRecipe) };
+  try {
+    const result = await apiRequest(`/users/${userId}/recipes${qs}`);
+    if (result.offline) return { offline: true, recipes: [] };
+    return { recipes: result.map(mapApiRecipe) };
+  } catch (e) {
+    if (e.status === 404) return { notFound: true, recipes: [] };
+    if (e.message?.includes("Failed to fetch") || e.message?.includes("NetworkError")) {
+      return { offline: true, recipes: [] };
+    }
+    throw e;
+  }
 }
 
 async function fetchUserFollowsFromApi(userId, type = "followers") {
-  const result = await apiRequest(`/users/${userId}/follows?type=${encodeURIComponent(type)}`);
-  if (result.offline) return { offline: true, users: [] };
-  return { users: (result.users || []).map(mapApiUser), type: result.type };
+  try {
+    const result = await apiRequest(`/users/${userId}/follows?type=${encodeURIComponent(type)}`);
+    if (result.offline) return { offline: true, users: [] };
+    return { users: (result.users || []).map(mapApiUser), type: result.type };
+  } catch (e) {
+    if (e.status === 404) return { notFound: true, users: [] };
+    if (e.message?.includes("Failed to fetch") || e.message?.includes("NetworkError")) {
+      return { offline: true, users: [] };
+    }
+    throw e;
+  }
 }
 
 async function updateProfileInApi(userId, updates) {
@@ -320,10 +458,15 @@ async function fetchMyActivityCountFromApi() {
   return { count: Number(result.count || 0) };
 }
 
-async function fetchNotificationsFromApi() {
-  const result = await apiRequest("/me/notifications");
-  if (result.offline) return { offline: true, notifications: [], unread: 0 };
-  return { notifications: result.notifications || [], unread: Number(result.unread || 0) };
+async function fetchNotificationsFromApi(limit = 40, offset = 0) {
+  const result = await apiRequest(`/me/notifications?limit=${limit}&offset=${offset}`);
+  if (result.offline) return { offline: true, notifications: [], unread: 0, hasMore: false };
+  const notifications = result.notifications || [];
+  return {
+    notifications,
+    unread: Number(result.unread || 0),
+    hasMore: Boolean(result.hasMore) || notifications.length >= limit,
+  };
 }
 
 async function fetchNotificationCountFromApi() {
@@ -388,10 +531,41 @@ async function clearCheckedShoppingItemsFromApi() {
   return apiRequest("/me/shopping-list", { method: "DELETE" });
 }
 
-async function deleteAccountInApi(userId, password) {
+async function clearAllShoppingItemsFromApi() {
+  return apiRequest("/me/shopping-list/all", { method: "DELETE" });
+}
+
+async function fetchDishOfTheDayFromApi() {
+  const result = await apiRequest("/recipes/dish-of-the-day");
+  if (result.offline) return { offline: true, recipe: null };
+  return { recipe: result.recipe || null };
+}
+
+async function blockUserInApi(userId) {
+  return apiRequest(`/users/${userId}/block`, { method: "POST" });
+}
+
+async function unblockUserInApi(userId) {
+  return apiRequest(`/users/${userId}/block`, { method: "DELETE" });
+}
+
+async function fetchBlockedUsersFromApi() {
+  const result = await apiRequest("/me/blocks");
+  if (result.offline) return { offline: true, users: [] };
+  return { users: Array.isArray(result) ? result : result.users || [] };
+}
+
+async function reportRecipeInApi(recipeId, { reason, details } = {}) {
+  return apiRequest(`/recipes/${recipeId}/report`, {
+    method: "POST",
+    body: JSON.stringify({ reason, details }),
+  });
+}
+
+async function deleteAccountInApi(userId, { password, googleIdToken } = {}) {
   return apiRequest(`/users/${userId}`, {
     method: "DELETE",
-    body: JSON.stringify({ password }),
+    body: JSON.stringify({ password, googleIdToken }),
   });
 }
 
@@ -406,4 +580,75 @@ async function setRecipeRatingInApi(recipeId, score) {
     method: "POST",
     body: JSON.stringify({ score }),
   });
+}
+
+async function fetchPantryFromApi() {
+  const result = await apiRequest("/me/pantry");
+  if (result.offline) return { offline: true, items: [] };
+  return { items: result.items || [] };
+}
+
+async function savePantryToApi(items) {
+  const result = await apiRequest("/me/pantry", {
+    method: "PUT",
+    body: JSON.stringify({ items }),
+  });
+  if (result.offline) return { offline: true, items };
+  return { items: result.items || items };
+}
+
+async function mergePantryToApi(items) {
+  const result = await apiRequest("/me/pantry/merge", {
+    method: "POST",
+    body: JSON.stringify({ items }),
+  });
+  if (result.offline) return { offline: true, items };
+  return { items: result.items || items };
+}
+
+async function fetchRecentSearchesFromApi(type = "recipes") {
+  const result = await apiRequest(`/me/recent-searches?type=${encodeURIComponent(type)}`);
+  if (result.offline) return { offline: true, items: [] };
+  return { items: result.items || [] };
+}
+
+async function addRecentSearchToApi(type, query) {
+  const result = await apiRequest("/me/recent-searches", {
+    method: "POST",
+    body: JSON.stringify({ type, query }),
+  });
+  if (result.offline) return { offline: true, items: [] };
+  return { items: result.items || [] };
+}
+
+async function clearRecentSearchesInApi(type = "recipes") {
+  const result = await apiRequest(`/me/recent-searches?type=${encodeURIComponent(type)}`, {
+    method: "DELETE",
+  });
+  if (result.offline) return { offline: true, items: [] };
+  return { items: result.items || [] };
+}
+
+async function removeRecentSearchFromApi(type, query) {
+  const result = await apiRequest(
+    `/me/recent-searches?type=${encodeURIComponent(type)}&q=${encodeURIComponent(query)}`,
+    { method: "DELETE" }
+  );
+  if (result.offline) return { offline: true, items: [] };
+  return { items: result.items || [] };
+}
+
+async function fetchUserSettingsFromApi() {
+  const result = await apiRequest("/me/settings");
+  if (result.offline) return { offline: true, settings: null };
+  return { settings: result.settings || null };
+}
+
+async function updateUserSettingsInApi(patch) {
+  const result = await apiRequest("/me/settings", {
+    method: "PATCH",
+    body: JSON.stringify(patch),
+  });
+  if (result.offline) return { offline: true };
+  return { settings: result.settings };
 }

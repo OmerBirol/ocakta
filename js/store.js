@@ -7,10 +7,10 @@ const SIDEBAR_KEY = "ocakta_sidebar_collapsed";
 
 const COLLECTION_TABS = [
   { id: "all", label: "Tümü", icon: "book" },
-  { id: "saved", label: "Kaydettiklerim", icon: "bookmark" },
+  { id: "liked", label: "Beğendiklerim", icon: "heart" },
   { id: "cooked", label: "Pişirdiklerim", icon: "check" },
   { id: "yours", label: "Tariflerim", icon: "user" },
-  { id: "published", label: "Yayınlanan", icon: "globe" },
+  { id: "drafts", label: "Taslaklar", icon: "draft" },
   { id: "private", label: "Özel", icon: "lock" },
 ];
 
@@ -147,7 +147,7 @@ function formatDate(iso) {
 function getCategoryBadge(categoryId) {
   const cat = CATEGORIES[categoryId];
   if (!cat) return "";
-  return `<span class="badge" style="--badge-color: ${cat.color}">${cat.emoji} ${cat.label}</span>`;
+  return `<span class="badge" style="--badge-color: ${cat.color}">${cat.label}</span>`;
 }
 
 function getTotalTime(recipe) {
@@ -195,7 +195,7 @@ function refreshSidebarCounts() {
   });
   const activityBadge = document.querySelector(".sidebar-nav__badge");
   if (activityBadge) {
-    activityBadge.textContent = String((counts.saved || 0) + (counts.cooked || 0));
+    activityBadge.textContent = String((counts.liked || 0) + (counts.cooked || 0));
   }
 }
 

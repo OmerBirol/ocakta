@@ -1,6 +1,7 @@
 function renderRecipeCard(recipe, options = {}) {
   const totalTime = getTotalTime(recipe);
-  const image = recipe.image || DEFAULT_IMAGE;
+  const image = resolveRecipeDisplayImage(recipe);
+  const fallbackImage = hashImageForTitle(recipe.title);
   const profileHref = recipe.authorId ? `profile.html?id=${recipe.authorId}` : null;
   const editLink = options.showEdit
     ? `<a href="add.html?id=${recipe.id}" class="recipe-card__edit">Düzenle</a>`
@@ -24,7 +25,7 @@ function renderRecipeCard(recipe, options = {}) {
     <div class="recipe-card">
       <a href="recipe.html?id=${recipe.id}" class="recipe-card__image-link">
         <div class="recipe-card__image-wrap">
-          <img src="${image}" alt="${recipe.title}" class="recipe-card__image" loading="lazy" />
+          <img src="${image}" alt="${recipe.title}" class="recipe-card__image" loading="lazy" onerror="this.onerror=null;this.src='${fallbackImage}'" />
           <div class="recipe-card__badges">
             ${getCategoryBadge(recipe.category)}
           </div>
@@ -42,12 +43,12 @@ function renderRecipeCard(recipe, options = {}) {
           } tarafından
         </p>
         <div class="recipe-card__meta">
-          <span>⏱ ${totalTime} dk</span>
-          <span>👤 ${recipe.servings} kişi</span>
-          <span>💰 ~${recipe.budget}₺</span>
+          <span>${totalTime} dk</span>
+          <span>${recipe.servings} kişi</span>
+          <span>~${recipe.budget}₺</span>
         </div>
         <div class="recipe-card__footer">
-          <span class="recipe-card__likes">❤️ ${getDisplayLikes(recipe)}</span>
+          <span class="recipe-card__likes">${getDisplayLikes(recipe)} beğeni</span>
           ${ratingLine}
           ${pantryBadge}
           <div class="recipe-card__actions">

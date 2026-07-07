@@ -14,13 +14,24 @@ function enrichRecipeNutrition(recipe) {
 }
 
 async function estimateRecipeNutritionApi({ title, ingredients, servings }) {
-  const res = await fetch("/api/nutrition/estimate", {
+  const base = typeof getApiBase === "function" ? getApiBase() : "/api";
+  const res = await fetch(`${base}/nutrition/estimate`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ title, ingredients, servings }),
+    body: JSON.stringify({
+      title: title?.trim() || "Tahmin",
+      ingredients: Array.isArray(ingredients) ? ingredients : [],
+      servings: Number(servings) || 1,
+    }),
   });
-  if (!res.ok) throw new Error("Kalori tahmini yapılamadı");
-  return res.json();
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || "Kalori tahmini yapılamadı");
+  }
+  if (!data.nutrition && !data.calories) {
+    throw new Error("Malzemelerden besin değeri hesaplanamadı.");
+  }
+  return data;
 }
 
 async function addRecipeIngredientsToShopping(recipeId) {

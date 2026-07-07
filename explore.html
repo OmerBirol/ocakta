@@ -15,17 +15,27 @@
   <div id="sidebar-root"></div>
 
   <div class="app-main">
-    <header class="header header--app">
-      <div class="header__inner">
-        <button type="button" class="mobile-menu-btn" id="mobile-menu-btn" aria-label="Menüyü aç">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="22" height="22"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
-        </button>
-        <a href="add.html" class="btn btn--primary btn--sm header__cta">+ Tarif Ekle</a>
+    <header class="header header--app header--explore">
+      <div class="header__inner header__inner--split">
+        <h1 class="page-title">Keşfet</h1>
+        <a href="add.html" class="btn btn--primary btn--sm">Tarif ekle</a>
       </div>
     </header>
 
     <main class="main">
       <div class="container">
+        <div class="explore-search" id="explore-search-root">
+          <div class="explore-mode-chips" id="explore-mode-chips">
+            <button type="button" class="explore-mode-chip explore-mode-chip--active" data-mode="recipes" aria-selected="true">Tarifler</button>
+            <button type="button" class="explore-mode-chip" data-mode="users" aria-selected="false">Kullanıcılar</button>
+          </div>
+          <form class="explore-search-form" id="explore-search-form">
+            <input type="search" id="explore-search-input" class="explore-search-input" placeholder="Tarif veya malzeme ara..." aria-label="Ara" />
+            <button type="submit" class="btn btn--primary btn--sm">Ara</button>
+          </form>
+          <div class="explore-recents hidden" id="explore-recents"></div>
+        </div>
+
         <div class="explore-tabs" id="explore-tabs">
           <button class="explore-tab explore-tab--active" data-filter="all">Tümü</button>
           <button class="explore-tab" data-filter="following">Arkadaşlarım</button>
@@ -95,7 +105,6 @@
           <nav class="pagination hidden" id="feed-pagination" aria-label="Sayfalama"></nav>
 
           <div class="empty-state hidden" id="empty-state">
-            <span class="empty-state__icon">🥘</span>
             <h3>Sonuç bulunamadı</h3>
             <p>Farklı bir arama dene veya kategori seç.</p>
             <a href="index.html" class="btn btn--primary">Ana Sayfa</a>
@@ -122,7 +131,6 @@
   <script src="js/cards.js"></script>
   <script src="js/sidebar.js"></script>
   <script src="js/realtime.js"></script>
-  <script src="js/pantry.js"></script>
   <script src="js/app.js"></script>
   <script src="js/pwa.js"></script>
   <script src="js/chatbot.js"></script>

@@ -6,7 +6,42 @@ async function initHome() {
   renderKeywords();
   renderChefs();
   renderFriendsFeed();
+  renderDishOfTheDay();
   bindHomeSearch();
+}
+
+async function renderDishOfTheDay() {
+  const container = document.getElementById("home-dish-day");
+  const section = document.getElementById("home-dish-day-section");
+  if (!container) return;
+
+  const result = await fetchDishOfTheDayFromApi().catch(() => ({ offline: true, recipe: null }));
+  if (result.offline || !result.recipe) {
+    section?.classList.add("hidden");
+    return;
+  }
+
+  section?.classList.remove("hidden");
+  if (typeof mergeRecipeCache === "function") {
+    recipeCache = mergeRecipeCache([result.recipe]);
+  }
+  const recipe = result.recipe;
+  const image = resolveRecipeDisplayImage(recipe);
+  const imageFallback = hashImageForTitle(recipe.title);
+  const totalTime = (Number(recipe.prepTime) || 0) + (Number(recipe.cookTime) || 0);
+  const likes = recipe.likes || 0;
+
+  container.innerHTML = `
+    <a href="recipe.html?id=${recipe.id}" class="dish-of-day">
+      <img class="dish-of-day__img" src="${image}" alt="${recipe.title}" loading="lazy" onerror="this.onerror=null;this.src='${imageFallback}'" />
+      <div class="dish-of-day__body">
+        <span class="dish-of-day__badge">Günün yemeği</span>
+        <h3 class="dish-of-day__title">${recipe.title}</h3>
+        <p class="dish-of-day__meta">${recipe.author} · ${totalTime || "?"} dk · ${likes} beğeni</p>
+        <span class="btn btn--primary btn--sm">Tarife git →</span>
+      </div>
+    </a>
+  `;
 }
 
 function tileGradient(name) {
@@ -155,29 +190,42 @@ function renderChefs() {
 }
 
 async function loadFeaturedChefs(container) {
-  const result = await fetchFeaturedChefsFromApi(6).catch(() => ({ offline: true, users: [] }));
-  const users = result.offline ? [] : result.users;
+  try {
+    const result = await fetchFeaturedChefsFromApi(6);
+    const users = result.offline ? [] : result.users || [];
 
-  if (!users.length) {
-    container.innerHTML = `<p class="home-hint">Henüz öne çıkan şef yok.</p>`;
-    return;
-  }
+    if (!users.length) {
+      container.innerHTML = `<p class="home-hint">Henüz öne çıkan şef yok.</p>`;
+      return;
+    }
 
-  users.forEach(cacheUserLocally);
-  container.innerHTML = users
-    .map((user) => {
-      const recipeCount = resolveUserRecipeCount(user);
-      const likes = Number(user.totalLikes || 0);
-      const likeMeta = likes > 0 ? ` · ❤️ ${likes}` : "";
-      return `
+    users.forEach((u) => {
+      if (typeof cacheUserLocally === "function") cacheUserLocally(u);
+    });
+    container.innerHTML = users
+      .map((user) => {
+        const recipeCount = resolveUserRecipeCount(user);
+        const likes = Number(user.totalLikes || 0);
+        const likeMeta = likes > 0 ? ` · ${likes} beğeni` : "";
+        const initials = (user.displayName || "O")
+          .trim()
+          .split(/\s+/)
+          .map((p) => p[0])
+          .slice(0, 2)
+          .join("")
+          .toUpperCase();
+        return `
         <a href="profile.html?id=${user.id}" class="home-chef-card">
-          <span class="home-chef-card__avatar" style="background:${user.bannerColor}">${user.avatarEmoji}</span>
+          <span class="home-chef-card__avatar" style="background:${user.bannerColor || "#c45c26"}">${initials}</span>
           <span class="home-chef-card__name">${user.displayName}</span>
           <span class="home-chef-card__meta">${recipeCount} tarif${likeMeta}</span>
         </a>
       `;
-    })
-    .join("");
+      })
+      .join("");
+  } catch {
+    container.innerHTML = `<p class="home-hint">Şefler yüklenemedi. Sayfayı yenile.</p>`;
+  }
 }
 
 function renderFriendsFeed() {
@@ -206,7 +254,7 @@ function renderFriendsFeed() {
       const author = getUserById(r.authorId);
       return `
         <a href="recipe.html?id=${r.id}" class="home-mini-card">
-          <img src="${r.image || DEFAULT_IMAGE}" alt="${r.title}" loading="lazy" onerror="this.onerror=null;this.src='${DEFAULT_IMAGE}'" />
+          <img src="${resolveRecipeDisplayImage(r)}" alt="${r.title}" loading="lazy" onerror="this.onerror=null;this.src='${hashImageForTitle(r.title)}'" />
           <div class="home-mini-card__body">
             <strong>${r.title}</strong>
             <span>${author?.displayName || r.author}</span>

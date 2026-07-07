@@ -62,7 +62,9 @@ export function notificationFromRow(row) {
   };
 }
 
-export async function fetchNotifications(conn, userId, limit = 40) {
+export async function fetchNotifications(conn, userId, limit = 40, offset = 0) {
+  const lim = Math.max(1, Math.min(Number(limit) || 40, 100));
+  const off = Math.max(0, Number(offset) || 0);
   const result = await conn.execute(
     `SELECT n.*, u.display_name AS actor_name, u.username AS actor_username,
             u.avatar_emoji AS actor_emoji, u.banner_color AS actor_color,
@@ -72,8 +74,8 @@ export async function fetchNotifications(conn, userId, limit = 40) {
      LEFT JOIN recipes r ON r.recipe_id = n.recipe_id
      WHERE n.user_id = :user_id
      ORDER BY n.created_at DESC
-     FETCH FIRST :limit ROWS ONLY`,
-    { user_id: userId, limit }
+     OFFSET :offset ROWS FETCH NEXT :limit ROWS ONLY`,
+    { user_id: userId, limit: lim, offset: off }
   );
   return rowsToObjects(result.metaData, result.rows || []).map(notificationFromRow);
 }

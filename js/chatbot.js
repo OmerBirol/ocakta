@@ -55,27 +55,31 @@
     root.className = "chatbot";
     root.innerHTML = `
       <button type="button" class="chatbot__toggle" id="chatbot-toggle" aria-label="Mutfak asistanı" title="Mutfak asistanı" aria-expanded="false">
-        <span class="chatbot__toggle-icon">🍳</span>
+        <span class="chatbot__toggle-icon">AI</span>
       </button>
       <section class="chatbot__panel" id="chatbot-panel" hidden aria-hidden="true">
         <header class="chatbot__head">
           <div class="chatbot__head-title">
-            <span class="chatbot__avatar">🍳</span>
+            <span class="chatbot__avatar">AI</span>
             <div>
               <strong>Mutfak Asistanı</strong>
               <span class="chatbot__status">Tarif & mutfak yardımcın</span>
             </div>
           </div>
           <div class="chatbot__head-actions">
-            <button type="button" class="chatbot__icon-btn" id="chatbot-clear" title="Sohbeti temizle" aria-label="Sohbeti temizle">🗑</button>
-            <button type="button" class="chatbot__icon-btn" id="chatbot-close" title="Kapat" aria-label="Kapat">✕</button>
+            <button type="button" class="chatbot__icon-btn" id="chatbot-clear" title="Sohbeti temizle" aria-label="Sohbeti temizle">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>
+            </button>
+            <button type="button" class="chatbot__icon-btn" id="chatbot-close" title="Kapat" aria-label="Kapat">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+            </button>
           </div>
         </header>
         <div class="chatbot__messages" id="chatbot-messages"></div>
         <form class="chatbot__form" id="chatbot-form">
           <textarea id="chatbot-input" class="chatbot__input" rows="1" maxlength="2000"
             placeholder="Bir tarif sor, malzeme alternatifi iste..."></textarea>
-          <button type="submit" class="chatbot__send" id="chatbot-send" aria-label="Gönder">➤</button>
+          <button type="submit" class="chatbot__send" id="chatbot-send" aria-label="Gönder">→</button>
         </form>
       </section>
     `;
@@ -134,7 +138,7 @@
       toggle.setAttribute("aria-expanded", "false");
       toggle.setAttribute("aria-label", "Mutfak asistanı");
       toggle.setAttribute("title", "Mutfak asistanı");
-      if (icon) icon.textContent = "🍳";
+      if (icon) icon.textContent = "AI";
     }
   }
 
@@ -150,7 +154,6 @@
     if (!history.length) {
       box.innerHTML = `
         <div class="chatbot__welcome">
-          <span class="chatbot__welcome-emoji">👋</span>
           <p>Merhaba! Ben Ocakta'nın mutfak asistanıyım. Tarif önerisi, malzeme alternatifi
           veya pişirme ipucu sorabilirsin.</p>
           <div class="chatbot__suggestions">

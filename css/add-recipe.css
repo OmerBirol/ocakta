@@ -4,8 +4,15 @@
   background: #f7f7f7;
 }
 
+.header--editor {
+  height: auto;
+  min-height: var(--header-h);
+}
+
 .header--editor .header__inner {
   justify-content: flex-end;
+  min-height: var(--header-h);
+  padding: 0.5rem 1.25rem;
 }
 
 .header--editor .mobile-menu-btn {
@@ -17,6 +24,37 @@
   align-items: center;
   gap: 0.5rem;
   flex-wrap: wrap;
+  width: 100%;
+}
+
+@media (max-width: 640px) {
+  .header--editor .header__inner {
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    padding: 0.5rem 0.75rem;
+  }
+
+  .editor-toolbar {
+    order: 2;
+    width: 100%;
+    justify-content: flex-end;
+  }
+
+  .editor-toolbar .btn--sm {
+    flex: 1;
+    min-width: 0;
+    justify-content: center;
+    text-align: center;
+  }
+
+  .editor-toolbar__spacer {
+    display: none;
+  }
+
+  #btn-delete {
+    order: 1;
+    margin-right: auto;
+  }
 }
 
 .editor-toolbar__spacer {

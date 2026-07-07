@@ -7,7 +7,17 @@ function parsePantryList(raw) {
     .filter((t) => t.length >= 2);
 }
 
-function getPantryIngredients() {
+function normalizePantryList(list) {
+  return [
+    ...new Set(
+      (list || [])
+        .map((i) => String(i).trim().toLowerCase())
+        .filter((i) => i.length >= 2 && i.length <= 100)
+    ),
+  ];
+}
+
+function getPantryIngredientsLocal() {
   try {
     const raw = localStorage.getItem(PANTRY_STORAGE_KEY);
     return raw ? JSON.parse(raw) : [];
@@ -16,14 +26,56 @@ function getPantryIngredients() {
   }
 }
 
-function savePantryIngredients(list) {
-  localStorage.setItem(PANTRY_STORAGE_KEY, JSON.stringify(list));
+function savePantryIngredientsLocal(list) {
+  localStorage.setItem(PANTRY_STORAGE_KEY, JSON.stringify(normalizePantryList(list)));
 }
 
+function getPantryIngredients() {
+  return getPantryIngredientsLocal();
+}
+
+async function loadPantryIngredients() {
+  const local = getPantryIngredientsLocal();
+  if (typeof isLoggedIn !== "function" || !isLoggedIn()) return local;
+
+  try {
+    const result = await fetchPantryFromApi();
+    if (result.offline) return local;
+
+    let items = result.items || [];
+    if (!items.length && local.length) {
+      const merged = await mergePantryToApi(local);
+      if (!merged.offline) items = merged.items || local;
+    }
+
+    savePantryIngredientsLocal(items);
+    return items;
+  } catch {
+    return local;
+  }
+}
+
+async function savePantryIngredients(list) {
+  const normalized = normalizePantryList(list);
+  savePantryIngredientsLocal(normalized);
+
+  if (typeof isLoggedIn === "function" && isLoggedIn()) {
+    try {
+      await savePantryToApi(normalized);
+    } catch {
+      /* yerel kopya kaldı */
+    }
+  }
+  return normalized;
+}
+
+function parsePantryTerms(raw) {
+  return parsePantryList(raw);
+}
+
+/** @deprecated URL'den okuma için parsePantryTerms kullan; kalıcı dolaba yazmaz. */
 function syncPantryFromUrl(ingredientsRaw) {
-  const terms = parsePantryList(ingredientsRaw);
-  if (terms.length) savePantryIngredients(terms);
-  return terms.length ? terms : getPantryIngredients();
+  return parsePantryTerms(ingredientsRaw);
 }
 
 function escapePantryHtml(value) {
@@ -124,10 +176,10 @@ function bindExplorePantryEditor(initialSelected) {
 
   setSelected(selected);
 
-  toggle?.addEventListener("click", () => {
+  toggle?.addEventListener("click", async () => {
     const isHidden = editor.classList.contains("hidden");
     if (isHidden) {
-      selected = getPantryIngredients();
+      selected = await loadPantryIngredients();
       setSelected(selected);
       editor.classList.remove("hidden");
       toggle.setAttribute("aria-expanded", "true");
@@ -148,12 +200,12 @@ function bindExplorePantryEditor(initialSelected) {
     }
   });
 
-  document.getElementById("pantry-explore-apply")?.addEventListener("click", () => {
+  document.getElementById("pantry-explore-apply")?.addEventListener("click", async () => {
     if (!selected.length) {
       if (typeof showToast === "function") showToast("En az bir malzeme ekle.", "error");
       return;
     }
-    savePantryIngredients(selected);
+    await savePantryIngredients(selected);
     editor.classList.add("hidden");
     toggle.setAttribute("aria-expanded", "false");
     toggle.textContent = "Düzenle";
@@ -161,7 +213,7 @@ function bindExplorePantryEditor(initialSelected) {
   });
 }
 
-function initPantryPicker() {
+async function initPantryPicker() {
   const section = document.getElementById("home-pantry-section");
   if (!section) return;
 
@@ -171,11 +223,10 @@ function initPantryPicker() {
   const searchBtn = document.getElementById("pantry-search-btn");
   const quickEl = document.getElementById("pantry-quick");
 
-  let selected = getPantryIngredients();
+  let selected = await loadPantryIngredients();
 
-  function setSelected(next) {
-    selected = next;
-    savePantryIngredients(selected);
+  async function setSelected(next) {
+    selected = await savePantryIngredients(next);
     bindPantryChipList(chipsEl, selected, setSelected);
     if (searchBtn) searchBtn.disabled = selected.length === 0;
   }
@@ -217,7 +268,8 @@ function initPantryPicker() {
     input?.focus();
   }
 
-  setSelected(selected);
+  bindPantryChipList(chipsEl, selected, setSelected);
+  if (searchBtn) searchBtn.disabled = selected.length === 0;
 }
 
 document.addEventListener("DOMContentLoaded", initPantryPicker);

@@ -4,13 +4,26 @@ import { createApp } from "./app.js";
 
 dotenv.config();
 
+const DEFAULT_JWT = "ocakta-dev-secret-change-in-production";
+if (
+  process.env.NODE_ENV === "production" &&
+  (!process.env.JWT_SECRET || process.env.JWT_SECRET === DEFAULT_JWT)
+) {
+  console.error("HATA: Production ortamında JWT_SECRET ayarlanmalı (.env)");
+  process.exit(1);
+}
+
 const app = createApp();
 const PORT = parseInt(process.env.PORT || "5000", 10);
+const HOST = process.env.HOST || "0.0.0.0";
 
-app.listen(PORT, () => {
+app.listen(PORT, HOST, () => {
   const baseUrl = `http://localhost:${PORT}`;
   console.log(`Ocakta → ${baseUrl}`);
   console.log(`API → ${baseUrl}/api/health`);
+  if (HOST === "0.0.0.0") {
+    console.log(`Ag erisimi → http://<bilgisayar-ip>:${PORT}/api/health`);
+  }
 
   const LEGACY_PORT = 3000;
   if (PORT !== LEGACY_PORT) {

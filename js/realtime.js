@@ -1,4 +1,12 @@
 let notificationStream = null;
+let notificationsEnabled = true;
+
+function stopNotificationStream() {
+  if (notificationStream) {
+    notificationStream.close?.();
+    notificationStream = null;
+  }
+}
 
 function updateNotificationBadges(count) {
   document.querySelectorAll("[data-notif-badge]").forEach((el) => {
@@ -10,10 +18,13 @@ function updateNotificationBadges(count) {
       el.classList.add("hidden");
     }
   });
+  document.querySelectorAll("[data-notif-link]").forEach((el) => {
+    el.textContent = count > 0 ? `Bildirimler (${count > 99 ? "99+" : count})` : "Bildirimler";
+  });
 }
 
 function startNotificationStream() {
-  if (!isLoggedIn() || notificationStream) return;
+  if (!isLoggedIn() || notificationStream || !notificationsEnabled) return;
   notificationStream = connectNotificationStream((data) => {
     if (data.event !== "notification" || !data.notification) return;
 
@@ -35,6 +46,10 @@ function startNotificationStream() {
 
 async function initRealtime() {
   if (!isLoggedIn()) return;
+  const settingsResult = await fetchUserSettingsFromApi().catch(() => ({ offline: true }));
+  if (!settingsResult.offline && settingsResult.settings) {
+    notificationsEnabled = settingsResult.settings.notificationsEnabled !== false;
+  }
   const result = await fetchNotificationCountFromApi().catch(() => ({ offline: true, unread: 0 }));
   if (!result.offline) {
     window.__notificationUnread = result.unread;
@@ -42,8 +57,11 @@ async function initRealtime() {
       updateNotificationBadges(result.unread);
     }
   }
-  startNotificationStream();
+  if (notificationsEnabled) startNotificationStream();
 }
+
+window.stopNotificationStream = stopNotificationStream;
+window.startNotificationStream = startNotificationStream;
 
 document.addEventListener("DOMContentLoaded", () => {
   setTimeout(initRealtime, 500);

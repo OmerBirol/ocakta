@@ -40,11 +40,7 @@ async function initRecipePage() {
 
   const saveBtn = document.getElementById("save-btn");
   if (saveBtn) {
-    saveBtn.addEventListener("click", async () => {
-      const saved = await toggleSave(recipe.id);
-      saveBtn.classList.toggle("active", saved);
-      saveBtn.querySelector(".action-btn__text").textContent = saved ? "Kaydedildi" : "Kaydet";
-    });
+    saveBtn.remove();
   }
 
   const cookedBtn = document.getElementById("cooked-btn");
@@ -68,10 +64,39 @@ async function initRecipePage() {
       showToast(err.message, "error");
     }
   });
+
+  document.getElementById("report-recipe-btn")?.addEventListener("click", () => {
+    if (!requireAuthAction("Şikayet için giriş yap")) return;
+    openModal({
+      title: "Tarifi şikayet et",
+      bodyHtml: `
+        <p class="modal-hint">Şikayet sebebini seç:</p>
+        <div class="report-reasons">
+          <button type="button" class="btn btn--ghost report-reason" data-reason="Uygunsuz içerik">Uygunsuz içerik</button>
+          <button type="button" class="btn btn--ghost report-reason" data-reason="Spam">Spam / reklam</button>
+          <button type="button" class="btn btn--ghost report-reason" data-reason="Telif ihlali">Telif / çalıntı</button>
+        </div>
+      `,
+      submitLabel: "Kapat",
+      onSubmit: async () => true,
+    });
+    document.querySelectorAll(".report-reason").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        try {
+          await reportRecipeInApi(recipe.id, { reason: btn.dataset.reason });
+          showToast("Şikayetin alındı, teşekkürler.", "success");
+          closeModal();
+        } catch (err) {
+          showToast(err.message, "error");
+        }
+      });
+    });
+  });
 }
 
 function renderRecipeDetail(recipe) {
-  const image = recipe.image || DEFAULT_IMAGE;
+  const image = resolveRecipeDisplayImage(recipe);
+  const imageFallback = hashImageForTitle(recipe.title);
   const totalTime = getTotalTime(recipe);
   const cat = CATEGORIES[recipe.category];
 
@@ -101,7 +126,7 @@ function renderRecipeDetail(recipe) {
 
   const nutritionBlock = `
     <div class="recipe-nutrition">
-      <h3>🥗 Besin değeri (tahmini)</h3>
+      <h3>Besin değeri (tahmini)</h3>
       <div class="recipe-nutrition__grid">
         <span><strong>${recipe.calories || "—"}</strong> kcal / kişi</span>
         <span>Protein ~${recipe.nutrition?.protein ?? "—"}g</span>
@@ -125,7 +150,7 @@ function renderRecipeDetail(recipe) {
       ${editBtn}
 
       <div class="recipe-detail__hero">
-        <img src="${image}" alt="${recipe.title}" class="recipe-detail__image" />
+        <img src="${image}" alt="${recipe.title}" class="recipe-detail__image" onerror="this.onerror=null;this.src='${imageFallback}'" />
         <div class="recipe-detail__hero-content">
           ${getCategoryBadge(recipe.category)}
           <h1 class="recipe-detail__title">${recipe.title}</h1>
@@ -141,29 +166,24 @@ function renderRecipeDetail(recipe) {
 
           <div class="recipe-detail__stats">
             <div class="detail-stat">
-              <span class="detail-stat__icon">⏱</span>
               <span class="detail-stat__label">Toplam</span>
               <span class="detail-stat__value">${totalTime} dk</span>
             </div>
             <div class="detail-stat">
-              <span class="detail-stat__icon">👤</span>
               <span class="detail-stat__label">Kişi</span>
               <span class="detail-stat__value">${recipe.servings}</span>
             </div>
             <div class="detail-stat">
-              <span class="detail-stat__icon">💰</span>
               <span class="detail-stat__label">Maliyet</span>
               <span class="detail-stat__value">~${recipe.budget}₺</span>
             </div>
             <div class="detail-stat">
-              <span class="detail-stat__icon">${cat?.emoji || "🍽"}</span>
               <span class="detail-stat__label">Kategori</span>
               <span class="detail-stat__value">${cat?.label || ""}</span>
             </div>
             ${
               recipe.calories
                 ? `<div class="detail-stat detail-stat--highlight">
-              <span class="detail-stat__icon">🔥</span>
               <span class="detail-stat__label">Kalori</span>
               <span class="detail-stat__value">~${recipe.calories}</span>
             </div>`
@@ -173,16 +193,10 @@ function renderRecipeDetail(recipe) {
 
           <div class="recipe-actions">
             <button class="like-btn ${isLiked(recipe.id) ? "liked" : ""}" id="like-btn">
-              <span>❤️</span>
               <span id="like-count">${getDisplayLikes(recipe)}</span>
               <span class="like-btn__text">${isLiked(recipe.id) ? "Beğendin" : "Beğen"}</span>
             </button>
-            <button class="action-btn ${isSaved(recipe.id) ? "active" : ""}" id="save-btn">
-              <span>🔖</span>
-              <span class="action-btn__text">${isSaved(recipe.id) ? "Kaydedildi" : "Kaydet"}</span>
-            </button>
             <button class="action-btn ${isCooked(recipe.id) ? "active" : ""}" id="cooked-btn">
-              <span>✓</span>
               <span class="action-btn__text">${isCooked(recipe.id) ? "Pişirdin" : "Pişirdim"}</span>
             </button>
           </div>
@@ -192,6 +206,11 @@ function renderRecipeDetail(recipe) {
             <button type="button" class="recipe-share__btn" id="share-whatsapp" title="WhatsApp">WhatsApp</button>
             <button type="button" class="recipe-share__btn" id="share-copy" title="Linki kopyala">Linki kopyala</button>
             <button type="button" class="recipe-share__btn" id="share-print" title="Yazdır veya PDF">Yazdır / PDF</button>
+            ${
+              !canEditRecipe(recipe)
+                ? `<button type="button" class="recipe-share__btn recipe-share__btn--muted" id="report-recipe-btn" title="Şikayet et">Şikayet et</button>`
+                : ""
+            }
           </div>
         </div>
       </div>
@@ -202,7 +221,7 @@ function renderRecipeDetail(recipe) {
             <h2>Malzemeler</h2>
             ${
               isLoggedIn()
-                ? `<button type="button" class="btn btn--ghost btn--sm" id="add-to-shopping">🛒 Listeye ekle</button>`
+                ? `<button type="button" class="btn btn--ghost btn--sm" id="add-to-shopping">Listeye ekle</button>`
                 : ""
             }
           </div>
@@ -212,7 +231,14 @@ function renderRecipeDetail(recipe) {
         </section>
 
         <section class="recipe-section">
-          <h2>Yapılışı</h2>
+          <div class="recipe-section__head">
+            <h2>Yapılışı</h2>
+            ${
+              (recipe.steps || []).length
+                ? `<a href="cook-mode.html?id=${recipe.id}" class="btn btn--primary btn--sm">Pişirme modunu başlat</a>`
+                : ""
+            }
+          </div>
           <ol class="steps-list">${stepsList}</ol>
           ${tipBlock}
         </section>
@@ -236,7 +262,7 @@ function renderRecipeDetail(recipe) {
                   <textarea id="made-it-caption" rows="3" placeholder="Nasıl oldu? İpucun, değişikliklerin..." maxlength="2000"></textarea>
                   <div class="made-it-form__row">
                     <label class="btn btn--ghost btn--sm made-it-form__file">
-                      📷 Fotoğraf ekle
+                      Fotoğraf ekle
                       <input type="file" id="made-it-photo" accept="image/*" hidden />
                     </label>
                     <button type="submit" class="btn btn--primary btn--sm">Paylaş</button>
@@ -364,7 +390,13 @@ async function loadMadeIt(recipeId) {
 
   feed.querySelectorAll(".made-it-post__delete[data-id]").forEach((btn) => {
     btn.addEventListener("click", async () => {
-      if (!confirm("Paylaşımı silmek istiyor musun?")) return;
+      const ok = await confirmDialog({
+        title: "Paylaşımı sil",
+        message: "Paylaşımı silmek istiyor musun?",
+        confirmLabel: "Sil",
+        danger: true,
+      });
+      if (!ok) return;
       try {
         const result = await deleteMadeItFromApi(btn.dataset.id);
         if (result?.rating) {

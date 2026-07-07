@@ -5,6 +5,7 @@ import { fileURLToPath } from "url";
 import { TILES_DIR, PUBLIC_TILES_DIR, ensureTilesDir } from "./tileImages.js";
 import { UPLOADS_DIR, ensureUploadsDir } from "./uploads.js";
 import apiRouter from "./routes/api.js";
+import { globalLimiter } from "./middleware/rateLimit.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT_DIR = path.join(__dirname, "../..");
@@ -13,12 +14,16 @@ const LIVE_JS_FILES = new Set([
   "api.js",
   "auth.js",
   "app.js",
+  "pantry.js",
   "home.js",
   "store.js",
   "profile.js",
   "recipe.js",
   "bootstrap.js",
   "nutrition-client.js",
+  "settings.js",
+  "sidebar.js",
+  "collection.js",
   "config.js",
   "chatbot.js",
 ]);
@@ -30,6 +35,7 @@ export function createApp() {
 
   app.use(cors());
   app.use(express.json({ limit: "10mb" }));
+  app.use("/api", globalLimiter);
   ensureTilesDir();
   ensureUploadsDir();
 
