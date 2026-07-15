@@ -1,5 +1,6 @@
 import { rowsToObjects, recipeFromRow, fetchRecipeParts } from "../db.js";
 import { buildNutritionObject, estimateNutritionHeuristic } from "../nutrition.js";
+import { fetchRecipeCategoriesMap } from "../categories.js";
 
 export function buildRecipe(row, ingredients, steps) {
   const recipe = recipeFromRow(row, ingredients, steps);
@@ -29,10 +30,19 @@ export function buildRecipe(row, ingredients, steps) {
 export async function getRecipesWithParts(conn, sql, binds = {}) {
   const result = await conn.execute(sql, binds);
   const rows = rowsToObjects(result.metaData, result.rows || []);
+  const catMap = await fetchRecipeCategoriesMap(
+    conn,
+    rows.map((r) => r.recipe_id)
+  );
   const recipes = [];
 
   for (const row of rows) {
     const { ingredients, steps } = await fetchRecipeParts(conn, row.recipe_id);
+    const categories = catMap.get(row.recipe_id) || [];
+    if (categories.length) {
+      row.categories = categories;
+      row.category = categories[0];
+    }
     recipes.push(buildRecipe(row, ingredients, steps));
   }
 

@@ -32,7 +32,7 @@ function RecipeCard({ recipe, onPress }) {
         {cat ? (
           <View style={[styles.badge, { backgroundColor: cat.color }]}>
             <Text style={styles.badgeText}>
-              {cat.emoji} {cat.label}
+              {cat.label}
             </Text>
           </View>
         ) : null}

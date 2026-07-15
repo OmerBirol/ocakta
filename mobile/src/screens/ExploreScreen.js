@@ -335,7 +335,7 @@ export default function ExploreScreen({ navigation, route }) {
               ]}
             >
               <Text style={[styles.catChipText, category === cat.id && styles.catChipTextActive]}>
-                {cat.emoji} {cat.label}
+                {cat.label}
               </Text>
             </Pressable>
           ))}

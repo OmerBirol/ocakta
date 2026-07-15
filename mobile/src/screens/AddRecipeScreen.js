@@ -3,6 +3,7 @@ import { useFocusEffect } from "@react-navigation/native";
 import {
   Alert,
   Image,
+  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -15,7 +16,7 @@ import * as ImagePicker from "expo-image-picker";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { Button } from "../components/ui";
-import { CATEGORY_LIST, COLORS, resolveMediaUrl } from "../config";
+import { CATEGORY_GROUPS, CATEGORIES, COLORS, resolveMediaUrl, suggestCategoryFromText } from "../config";
 import { useAuth } from "../context/AuthContext";
 import {
   deleteRecipe,
@@ -27,13 +28,17 @@ import {
 import { mapRecipe } from "../api/map";
 import { shouldReload } from "../utils/focusReload";
 
-const EDITABLE_CATS = CATEGORY_LIST.filter((c) => c.id !== "all");
+const EDITABLE_GROUPS = CATEGORY_GROUPS.map((g) => ({
+  ...g,
+  cats: g.ids.map((id) => CATEGORIES[id]).filter(Boolean),
+}));
 
 function emptyForm() {
   return {
     title: "",
     description: "",
-    category: "kendim",
+    category: "turk",
+    categories: ["turk"],
     prepTime: "",
     cookTime: "",
     servings: "2",
@@ -43,6 +48,9 @@ function emptyForm() {
     image: "",
     ingredients: [""],
     steps: [""],
+    categoryUserPicked: false,
+    customCategories: [],
+    customLabel: "",
   };
 }
 
@@ -56,6 +64,8 @@ export default function AddRecipeScreen({ navigation, route }) {
   const [pickedUri, setPickedUri] = useState(null);
   const [nutrition, setNutrition] = useState(null);
   const [estimating, setEstimating] = useState(false);
+  const [catPickerOpen, setCatPickerOpen] = useState(false);
+  const [catSearch, setCatSearch] = useState("");
 
   async function handleEstimate() {
     const ingredients = form.ingredients.map((i) => i.trim()).filter(Boolean);
@@ -93,7 +103,12 @@ export default function AddRecipeScreen({ navigation, route }) {
         setForm({
           title: r.title || "",
           description: r.description || "",
-          category: r.category || "kendim",
+          category: (r.categories?.[0] || r.category || "turk"),
+          categories: Array.isArray(r.categories) && r.categories.length
+            ? r.categories
+            : r.category
+              ? [r.category]
+              : ["turk"],
           prepTime: String(r.prepTime || ""),
           cookTime: String(r.cookTime || ""),
           servings: String(r.servings || 2),
@@ -103,6 +118,9 @@ export default function AddRecipeScreen({ navigation, route }) {
           image: r.image || "",
           ingredients: r.ingredients?.length ? r.ingredients : [""],
           steps: r.steps?.length ? r.steps : [""],
+          categoryUserPicked: true,
+          customCategories: [],
+          customLabel: "",
         });
       } catch (e) {
         Alert.alert("Hata", e.message || "Tarif yuklenemedi");
@@ -114,8 +132,102 @@ export default function AddRecipeScreen({ navigation, route }) {
   }, [editId, token, navigation]);
 
   function setField(key, value) {
-    setForm((prev) => ({ ...prev, [key]: value }));
+    setForm((prev) => {
+      const next = { ...prev, [key]: value };
+      if (
+        !next.categoryUserPicked &&
+        (key === "title" || key === "description")
+      ) {
+        const suggested = suggestCategoryFromText(
+          key === "title" ? value : next.title,
+          key === "description" ? value : next.description,
+          next.ingredients
+        );
+        if (suggested && CATEGORIES[suggested]) {
+          const cats = next.categories?.length ? [...next.categories] : [];
+          if (!cats.includes(suggested)) cats.unshift(suggested);
+          next.categories = cats.slice(0, 8);
+          next.category = next.categories[0];
+        }
+      }
+      return next;
+    });
   }
+
+  function toggleCategory(id) {
+    setForm((prev) => {
+      const set = new Set(prev.categories || []);
+      if (set.has(id)) set.delete(id);
+      else if (set.size < 8) set.add(id);
+      const categories = [...set];
+      return {
+        ...prev,
+        categories,
+        category: categories[0] || "turk",
+        categoryUserPicked: true,
+      };
+    });
+  }
+
+  function addCustomCategory(fromSearch) {
+    const label = String(fromSearch ?? form.customLabel ?? "").trim();
+    if (label.length < 2) {
+      Alert.alert("Kategori", "En az 2 karakter yaz.");
+      return;
+    }
+    const id = label
+      .toLocaleLowerCase("tr-TR")
+      .replace(/ç/g, "c")
+      .replace(/ğ/g, "g")
+      .replace(/ı/g, "i")
+      .replace(/ö/g, "o")
+      .replace(/ş/g, "s")
+      .replace(/ü/g, "u")
+      .normalize("NFD")
+      .replace(/\p{M}/gu, "")
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "")
+      .slice(0, 40);
+    if (!id) return;
+    setForm((prev) => {
+      const customCategories = prev.customCategories.some((c) => c.id === id)
+        ? prev.customCategories
+        : [...prev.customCategories, { id, label, emoji: "", color: "#c45c26" }];
+      const categories = prev.categories.includes(id)
+        ? prev.categories
+        : [...prev.categories, id].slice(0, 8);
+      return {
+        ...prev,
+        customCategories,
+        categories,
+        category: categories[0],
+        categoryUserPicked: true,
+        customLabel: "",
+      };
+    });
+    setCatSearch("");
+  }
+
+  const selectedCatMetas = (form.categories || []).map(
+    (id) =>
+      CATEGORIES[id] ||
+      (form.customCategories || []).find((c) => c.id === id) || { id, label: id, emoji: "", color: COLORS.primary }
+  );
+
+  const filteredGroups = EDITABLE_GROUPS.map((group) => ({
+    ...group,
+    cats: group.cats.filter((c) => {
+      const q = catSearch.trim().toLocaleLowerCase("tr-TR");
+      if (!q) return true;
+      return c.label.toLocaleLowerCase("tr-TR").includes(q) || c.id.includes(q);
+    }),
+  })).filter((g) => g.cats.length);
+
+  const filteredCustom = (form.customCategories || []).filter((c) => {
+    const q = catSearch.trim().toLocaleLowerCase("tr-TR");
+    if (!q) return true;
+    return c.label.toLocaleLowerCase("tr-TR").includes(q) || c.id.includes(q);
+  });
 
   function updateList(key, index, value) {
     setForm((prev) => {
@@ -229,11 +341,21 @@ export default function AddRecipeScreen({ navigation, route }) {
     setSaving(true);
     try {
       const imageUrl = await resolveImage();
+      const categories = (form.categories?.length ? form.categories : [form.category || "turk"])
+        .slice(0, 8)
+        .map((id) => {
+          const known =
+            CATEGORIES[id] || (form.customCategories || []).find((c) => c.id === id);
+          return known
+            ? { id: known.id, label: known.label, emoji: known.emoji, color: known.color }
+            : id;
+        });
       const payload = {
         id: editId || `user-${Date.now()}`,
         title: form.title.trim(),
         description: form.description.trim(),
-        category: form.category,
+        category: typeof categories[0] === "object" ? categories[0].id : categories[0],
+        categories,
         prepTime: parseInt(form.prepTime, 10) || 0,
         cookTime: parseInt(form.cookTime, 10) || 0,
         servings: parseInt(form.servings, 10) || 1,
@@ -335,20 +457,98 @@ export default function AddRecipeScreen({ navigation, route }) {
           multiline
         />
 
-        <Text style={styles.label}>Kategori</Text>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.catRow}>
-          {EDITABLE_CATS.map((cat) => (
-            <Pressable
-              key={cat.id}
-              onPress={() => setField("category", cat.id)}
-              style={[styles.catChip, form.category === cat.id && { backgroundColor: cat.color }]}
-            >
-              <Text style={[styles.catText, form.category === cat.id && styles.catTextActive]}>
-                {cat.emoji} {cat.label}
-              </Text>
-            </Pressable>
-          ))}
-        </ScrollView>
+        <Text style={styles.label}>Kategoriler</Text>
+        <Pressable style={styles.catTrigger} onPress={() => setCatPickerOpen(true)}>
+          <View style={styles.catTriggerTags}>
+            {selectedCatMetas.length ? (
+              selectedCatMetas.map((cat) => (
+                <View key={cat.id} style={[styles.catTag, { backgroundColor: `${cat.color}22` }]}>
+                  <Text style={styles.catTagText}>{cat.label}</Text>
+                  <Pressable onPress={() => toggleCategory(cat.id)} hitSlop={8}>
+                    <Text style={styles.catTagRemove}>×</Text>
+                  </Pressable>
+                </View>
+              ))
+            ) : (
+              <Text style={styles.catTriggerPlaceholder}>Kategori seç</Text>
+            )}
+          </View>
+          <Ionicons name="chevron-down" size={18} color={COLORS.muted} />
+        </Pressable>
+
+        <Modal visible={catPickerOpen} animationType="slide" transparent onRequestClose={() => setCatPickerOpen(false)}>
+          <Pressable style={styles.catModalBackdrop} onPress={() => setCatPickerOpen(false)} />
+          <View style={styles.catModalSheet}>
+            <View style={styles.catModalHandle} />
+            <Text style={styles.catModalTitle}>Kategoriler</Text>
+            <TextInput
+              style={styles.catSearch}
+              value={catSearch}
+              onChangeText={setCatSearch}
+              placeholder="Ara veya yeni yaz…"
+              autoFocus
+            />
+            <ScrollView style={styles.catModalList} keyboardShouldPersistTaps="handled">
+              {filteredGroups.map((group) => (
+                <View key={group.label} style={styles.catGroup}>
+                  <Text style={styles.catGroupLabel}>{group.label}</Text>
+                  <View style={styles.catWrap}>
+                    {group.cats.map((cat) => {
+                      const active = (form.categories || []).includes(cat.id);
+                      return (
+                        <Pressable
+                          key={cat.id}
+                          onPress={() => toggleCategory(cat.id)}
+                          style={[styles.catChip, active && { backgroundColor: cat.color }]}
+                        >
+                          <Text style={[styles.catText, active && styles.catTextActive]}>
+                            {cat.label}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </View>
+              ))}
+              {filteredCustom.length ? (
+                <View style={styles.catGroup}>
+                  <Text style={styles.catGroupLabel}>Senin kategorilerin</Text>
+                  <View style={styles.catWrap}>
+                    {filteredCustom.map((cat) => {
+                      const active = (form.categories || []).includes(cat.id);
+                      return (
+                        <Pressable
+                          key={cat.id}
+                          onPress={() => toggleCategory(cat.id)}
+                          style={[styles.catChip, active && { backgroundColor: cat.color }]}
+                        >
+                          <Text style={[styles.catText, active && styles.catTextActive]}>
+                            {cat.label}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </View>
+              ) : null}
+              {!filteredGroups.length && !filteredCustom.length ? (
+                <Text style={styles.catEmpty}>
+                  {catSearch.trim()
+                    ? `"${catSearch.trim()}" bulunamadı — yeni kategori olarak ekleyebilirsin.`
+                    : "Kategori yok."}
+                </Text>
+              ) : null}
+            </ScrollView>
+            <View style={styles.catModalFooter}>
+              <Pressable style={styles.catCreateBtn} onPress={() => addCustomCategory(catSearch)}>
+                <Text style={styles.catCreateBtnText}>Yeni kategori ekle</Text>
+              </Pressable>
+              <Pressable style={styles.catDoneBtn} onPress={() => setCatPickerOpen(false)}>
+                <Text style={styles.catDoneBtnText}>Tamam</Text>
+              </Pressable>
+            </View>
+          </View>
+        </Modal>
 
         <View style={styles.row}>
           <View style={styles.half}>
@@ -515,6 +715,84 @@ const styles = StyleSheet.create({
   },
   field: { marginBottom: 12 },
   label: { fontSize: 13, fontWeight: "600", color: COLORS.muted, marginBottom: 6 },
+  catTrigger: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: COLORS.card,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: 14,
+    minHeight: 48,
+  },
+  catTriggerTags: { flex: 1, flexDirection: "row", flexWrap: "wrap", gap: 6, alignItems: "center" },
+  catTriggerPlaceholder: { color: COLORS.muted, fontSize: 14 },
+  catTag: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  catTagText: { fontSize: 12, fontWeight: "600", color: COLORS.text },
+  catTagRemove: { fontSize: 14, color: COLORS.muted, fontWeight: "700" },
+  catModalBackdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.35)" },
+  catModalSheet: {
+    backgroundColor: COLORS.background,
+    borderTopLeftRadius: 18,
+    borderTopRightRadius: 18,
+    maxHeight: "78%",
+    paddingHorizontal: 16,
+    paddingBottom: 20,
+    paddingTop: 8,
+  },
+  catModalHandle: {
+    alignSelf: "center",
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: COLORS.border,
+    marginBottom: 10,
+  },
+  catModalTitle: { fontSize: 17, fontWeight: "800", color: COLORS.text, marginBottom: 10 },
+  catSearch: {
+    backgroundColor: COLORS.card,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    fontSize: 14,
+    marginBottom: 10,
+    color: COLORS.text,
+  },
+  catModalList: { maxHeight: 360 },
+  catGroup: { marginBottom: 12 },
+  catGroupLabel: { fontSize: 11, fontWeight: "700", color: COLORS.muted, marginBottom: 6, textTransform: "uppercase" },
+  catWrap: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  catEmpty: { color: COLORS.muted, fontSize: 13, paddingVertical: 12 },
+  catModalFooter: { flexDirection: "row", gap: 8, marginTop: 12 },
+  catCreateBtn: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 12,
+    paddingVertical: 12,
+    alignItems: "center",
+  },
+  catCreateBtnText: { color: COLORS.text, fontWeight: "600", fontSize: 13 },
+  catDoneBtn: {
+    flex: 1,
+    backgroundColor: COLORS.primary,
+    borderRadius: 12,
+    paddingVertical: 12,
+    alignItems: "center",
+  },
+  catDoneBtnText: { color: "#fff", fontWeight: "700", fontSize: 13 },
   input: {
     backgroundColor: COLORS.card,
     borderWidth: 1,

@@ -1,0 +1,85 @@
+---
+description: "Node.js and Express.js best practices for backend development"
+globs: server/**/*
+alwaysApply: false
+---
+
+# Node.js and Express.js Best Practices
+
+## Project Structure
+- Use proper directory structure
+- Implement proper module organization
+- Use proper middleware organization
+- Keep routes organized by domain
+- Implement proper error handling
+- Use proper configuration management
+
+## Express Setup
+- Use proper middleware setup
+- Implement proper routing
+- Use proper error handling
+- Configure proper security middleware
+- Implement proper validation
+- Use proper static file serving
+
+## API Design
+- Use proper REST principles
+- Implement proper versioning
+- Use proper request validation
+- Handle errors properly
+- Implement proper response formats
+- Document APIs properly
+
+## Database Integration
+- Use parameterized queries (Oracle via `oracledb`); never concatenate SQL
+- Implement proper migrations (`server/scripts/migrate-*.js`)
+- Use proper connection pooling
+- Implement proper transactions
+- Use proper query optimization
+- Handle database errors properly
+
+## Authentication
+- Implement proper JWT handling
+- Use proper password hashing (bcrypt)
+- Implement proper session management
+- Use proper OAuth integration (Google)
+- Implement proper role-based access
+- Handle auth errors properly
+
+## Security
+- Use proper CORS setup
+- Implement proper rate limiting
+- Use proper security headers
+- Implement proper input validation
+- Use proper encryption
+- Handle security vulnerabilities
+
+## Performance
+- Use proper caching
+- Implement proper async operations
+- Use proper connection pooling
+- Implement proper logging
+- Use proper monitoring
+- Handle high traffic properly
+
+## Testing
+- Write proper unit tests (`node --test test/*.test.js`)
+- Implement proper integration tests
+- Use proper test runners
+- Implement proper mocking
+- Test error scenarios
+- Use proper test coverage
+
+## Deployment
+- Use proper environment variables (`.env`, never commit secrets)
+- Configure proper logging
+- Implement proper monitoring
+- Handle deployment errors
+
+## Best Practices
+- Follow Node.js best practices
+- Use proper async/await (ES modules: `"type": "module"`)
+- Implement proper error handling
+- Use proper logging
+- Handle process signals properly
+- Document code properly

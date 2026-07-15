@@ -146,8 +146,27 @@ function formatDate(iso) {
 
 function getCategoryBadge(categoryId) {
   const cat = CATEGORIES[categoryId];
-  if (!cat) return "";
+  if (!cat) {
+    if (!categoryId) return "";
+    return `<span class="badge" style="--badge-color: #c45c26">${escapeHtmlBadge(categoryId)}</span>`;
+  }
   return `<span class="badge" style="--badge-color: ${cat.color}">${cat.label}</span>`;
+}
+
+function getCategoryBadges(recipe) {
+  const ids = Array.isArray(recipe?.categories) && recipe.categories.length
+    ? recipe.categories
+    : recipe?.category
+      ? [recipe.category]
+      : [];
+  return ids.map(getCategoryBadge).join(" ");
+}
+
+function escapeHtmlBadge(value) {
+  return String(value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/"/g, "&quot;");
 }
 
 function getTotalTime(recipe) {

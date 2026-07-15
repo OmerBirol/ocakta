@@ -7,22 +7,50 @@ import { markKvkkRead } from "../utils/kvkk";
 const SECTIONS = [
   {
     title: "Veri Sorumlusu",
-    body: "Ocakta — Şimdi Ocakta Platformu\nE-posta: kvkk@simdiocakta.com\nAdres: İstanbul, Türkiye",
+    body: "Ocakta Platformu\nE-posta: kvkk@simdiocakta.com\nAdres: İstanbul, Türkiye",
   },
   {
-    title: "İşlenen Veriler",
+    title: "Hesap ve doğrulama",
     body:
-      "Ad, e-posta, telefon, kullanıcı adı, şifre (hash), paylaşılan tarifler, yorumlar, beğeniler, takip bilgileri, profil fotoğrafı ve oturum güvenliği verileri.",
+      "Görünen ad, kullanıcı adı, e-posta ve/veya telefon, hash’lenmiş şifre, Google giriş kimliği (tercih edilirse), doğrulama durumu, kısa süreli doğrulama/şifre sıfırlama kodları, KVKK kabul tarihi, hesap oluşturma tarihi.",
   },
   {
-    title: "İşleme Amaçları",
+    title: "Profil",
+    body: "Biyografi, profil görseli/avatar, banner rengi.",
+  },
+  {
+    title: "İçerik ve etkileşim",
     body:
-      "Üyelik, kimlik doğrulama, tarif paylaşımı, kişiselleştirme, platform güvenliği, yasal yükümlülükler ve kullanıcı desteği.",
+      "Tarifleriniz (metin, görsel, malzemeler, adımlar, süre, bütçe, kalori tahmini, gizlilik), beğeni/kaydet/pişirdim/puanlama, takip, engelleme, şikayet kayıtları, uygulama içi bildirimler.",
+  },
+  {
+    title: "Listeler ve tercihler",
+    body:
+      "Alışveriş listesi, dolap (pantry) malzemeleri, son aramalar (kapatılabilir), bildirim/arama ayarları.",
+  },
+  {
+    title: "Mutfak asistanı",
+    body:
+      "Asistana yazdığınız mesajlar ve yanıtlar; AI sağlayıcıya (Groq/Gemini) yalnızca yanıt üretmek için iletilir.",
+  },
+  {
+    title: "Cihazda tutulanlar",
+    body:
+      "Oturum jetonu, beğeni/takip önbelleği, geçici sohbet geçmişi. Pişirme hatırlatmaları yalnızca cihaz üzerindedir; sunucuya push token kaydedilmez.",
+  },
+  {
+    title: "Toplanmayan veriler",
+    body: "Konum (GPS), video, reklam takip çerezleri ve kalıcı IP arşivi tutulmaz.",
+  },
+  {
+    title: "Aktarım",
+    body:
+      "Google (giriş), SMTP (e-posta), Groq/Gemini (asistan/AI), barındırma altyapısı ve yasal merciler. Reklam ağlarıyla paylaşılmaz.",
   },
   {
     title: "Haklarınız",
     body:
-      "KVKK kapsamında bilgi talep etme, düzeltme, silme ve itiraz haklarına sahipsiniz. Başvuru: kvkk@simdiocakta.com",
+      "KVKK md. 11 kapsamında bilgi alma, düzeltme, silme ve itiraz. Başvuru: kvkk@simdiocakta.com",
   },
 ];
 
@@ -37,8 +65,8 @@ export default function KvkkScreen({ navigation }) {
       <ScrollView contentContainerStyle={styles.scroll}>
         <Text style={styles.title}>KVKK Aydınlatma Metni</Text>
         <Text style={styles.intro}>
-          Bu metin, Şimdi Ocakta platformu kapsamında kişisel verilerinizin işlenmesi hakkında sizi
-          bilgilendirmek amacıyla hazırlanmıştır.
+          Bu metin, Ocakta’da fiilen tutulan ve kullanılan kişisel verilerinizi açıklar. Listede
+          olmayan veriler (konum, video vb.) toplanmaz.
         </Text>
 
         {SECTIONS.map((s) => (
@@ -48,7 +76,7 @@ export default function KvkkScreen({ navigation }) {
           </View>
         ))}
 
-        <Text style={styles.updated}>Son güncelleme: 30.06.2026</Text>
+        <Text style={styles.updated}>Son güncelleme: 08.07.2026</Text>
 
         <Button title="Metni okudum, kayıt formuna dön" onPress={handleConfirm} style={{ marginTop: 24 }} />
       </ScrollView>

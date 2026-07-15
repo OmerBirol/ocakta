@@ -127,8 +127,14 @@ async function login(loginValue, password) {
     if (!apiResult.offline && apiResult.error) {
       return { ok: false, error: apiResult.error };
     }
+    if (!apiResult.offline) {
+      return { ok: false, error: "Giriş başarısız." };
+    }
   } catch (e) {
     return { ok: false, error: e.message };
+  }
+  if (!useSeedFallback()) {
+    return { ok: false, error: "Veritabanına bağlanılamadı. API çalışıyor mu?" };
   }
   return loginLocal(loginValue, password);
 }

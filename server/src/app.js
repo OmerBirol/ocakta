@@ -7,6 +7,17 @@ import { UPLOADS_DIR, ensureUploadsDir } from "./uploads.js";
 import apiRouter from "./routes/api.js";
 import { globalLimiter } from "./middleware/rateLimit.js";
 
+function resolveCorsOrigin() {
+  if (process.env.NODE_ENV !== "production") return true;
+  const origins = new Set([
+    "http://localhost:5000",
+    "http://127.0.0.1:5000",
+  ]);
+  const appUrl = (process.env.APP_URL || "").replace(/\/$/, "");
+  if (appUrl) origins.add(appUrl);
+  return [...origins];
+}
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT_DIR = path.join(__dirname, "../..");
 
@@ -14,6 +25,8 @@ const LIVE_JS_FILES = new Set([
   "api.js",
   "auth.js",
   "app.js",
+  "add.js",
+  "data.js",
   "pantry.js",
   "home.js",
   "store.js",
@@ -33,7 +46,7 @@ const SITEMAP_PATHS = ["", "explore.html", "login.html", "register.html", "forgo
 export function createApp() {
   const app = express();
 
-  app.use(cors());
+  app.use(cors({ origin: resolveCorsOrigin() }));
   app.use(express.json({ limit: "10mb" }));
   app.use("/api", globalLimiter);
   ensureTilesDir();

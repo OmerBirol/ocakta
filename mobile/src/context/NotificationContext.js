@@ -6,7 +6,7 @@ import { getSettings } from "../utils/settings";
 import { shouldReload } from "../utils/focusReload";
 
 const NotificationContext = createContext(null);
-const POLL_MS = 60000;
+const POLL_MS = 20000;
 
 export function NotificationProvider({ children }) {
   const { token, isLoggedIn } = useAuth();

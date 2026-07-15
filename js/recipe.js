@@ -152,7 +152,7 @@ function renderRecipeDetail(recipe) {
       <div class="recipe-detail__hero">
         <img src="${image}" alt="${recipe.title}" class="recipe-detail__image" onerror="this.onerror=null;this.src='${imageFallback}'" />
         <div class="recipe-detail__hero-content">
-          ${getCategoryBadge(recipe.category)}
+          ${getCategoryBadges(recipe)}
           <h1 class="recipe-detail__title">${recipe.title}</h1>
           <p class="recipe-detail__author">
             ${

@@ -26,6 +26,16 @@ export function isValidId(id) {
   return s.length >= 1 && s.length <= 80 && ID_RE.test(s);
 }
 
+export function isValidCategory(category) {
+  if (!category || category === "all") return true;
+  return VALID_CATEGORIES.has(category);
+}
+
+export function clientError(e, fallback = "Sunucu hatası.") {
+  if (process.env.NODE_ENV !== "production" && e?.message) return e.message;
+  return fallback;
+}
+
 export function parseIntBounded(value, { min = 0, max = 999999, fallback = 0 } = {}) {
   const n = parseInt(value, 10);
   if (Number.isNaN(n)) return fallback;
@@ -46,6 +56,37 @@ const VALID_CATEGORIES = new Set([
   "butce",
   "hizli",
   "sporcu",
+  "mealprep",
+  "cocuk",
+  "turk",
+  "anadolu",
+  "italyan",
+  "fransiz",
+  "yunan",
+  "ispanyol",
+  "meksika",
+  "amerikan",
+  "akdeniz",
+  "ortadogu",
+  "balkani",
+  "uzakdogu",
+  "japon",
+  "kore",
+  "cin",
+  "hint",
+  "tay",
+  "vejetaryen",
+  "vegan",
+  "glutensiz",
+  "kahvalti",
+  "corba",
+  "deniz",
+  "mangal",
+  "firin",
+  "sokak",
+  "atistirmalik",
+  "tatli",
+  "icecek",
 ]);
 
 export function validateRegisterBody(body = {}) {
@@ -125,13 +166,48 @@ export function validateChatMessage(message, history) {
   return { ok: true, data: { message: msg, history: safeHistory } };
 }
 
+export function normalizeCategoryList(data = {}) {
+  const raw = [];
+  if (Array.isArray(data.categories) && data.categories.length) {
+    for (const item of data.categories.slice(0, 8)) {
+      if (typeof item === "string") {
+        const s = clipString(item, 80);
+        if (s) raw.push(s);
+      } else if (item && typeof item === "object") {
+        raw.push({
+          id: clipString(item.id || "", 50) || undefined,
+          label: clipString(item.label || item.id || "", 80),
+          emoji: clipString(item.emoji || "", 16),
+          color: clipString(item.color || "", 20),
+        });
+      }
+    }
+  } else if (data.category) {
+    raw.push(clipString(data.category, 80));
+  }
+  // Tekilleştir (string veya id)
+  const seen = new Set();
+  const out = [];
+  for (const item of raw) {
+    const key = typeof item === "string" ? item : item.id || item.label;
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(item);
+  }
+  return out;
+}
+
 export function validateRecipePayload(data = {}) {
   const title = clipString(data.title, 200);
   if (title.length < 2) {
     return { ok: false, error: "Tarif başlığı en az 2 karakter olmalı." };
   }
 
-  const category = VALID_CATEGORIES.has(data.category) ? data.category : "kendim";
+  const categories = normalizeCategoryList(data);
+  const first = categories[0];
+  const category =
+    (typeof first === "string" ? first : first?.id || first?.label) ||
+    (VALID_CATEGORIES.has(data.category) ? data.category : "turk");
   const status = data.status === "DRAFT" ? "DRAFT" : "PUBLISHED";
 
   return {
@@ -143,6 +219,7 @@ export function validateRecipePayload(data = {}) {
       tip: clipString(data.tip, 1000),
       image: clipString(data.image, 2_000_000), // base64 üst sınırı
       category,
+      categories: categories.length ? categories : [category],
       status,
       prepTime: parseIntBounded(data.prepTime, { min: 0, max: 1440, fallback: 0 }),
       cookTime: parseIntBounded(data.cookTime, { min: 0, max: 1440, fallback: 0 }),

@@ -161,9 +161,15 @@ export async function getOrCreateTileImage(kind, name, enHint = "") {
 
 export const TILE_WARM_ITEMS = [
   { kind: "category", name: "Hızlı & Kolay" },
-  { kind: "category", name: "Akşam Yemeği" },
-  { kind: "category", name: "Çorba" },
-  { kind: "category", name: "Öğrenci" },
+  { kind: "category", name: "Türk Mutfağı" },
+  { kind: "category", name: "İtalyan" },
+  { kind: "category", name: "Japon" },
+  { kind: "category", name: "Kore" },
+  { kind: "category", name: "Hint" },
+  { kind: "category", name: "Meksika" },
+  { kind: "category", name: "Vegan" },
+  { kind: "category", name: "Kahvaltı" },
+  { kind: "category", name: "Tatlı" },
   { kind: "ingredient", name: "Mercimek" },
   { kind: "ingredient", name: "Tavuk" },
   { kind: "ingredient", name: "Makarna" },

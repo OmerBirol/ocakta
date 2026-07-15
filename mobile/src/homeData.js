@@ -1,8 +1,8 @@
 export const HOME_QUICK_CATS = [
-  { label: "Hızlı & Kolay", category: "hizli", emoji: "⚡" },
-  { label: "Akşam Yemeği", category: "misafir", emoji: "🎉" },
-  { label: "Çorba", query: "çorba", emoji: "🍲" },
-  { label: "Öğrenci", category: "ogrenci", emoji: "📚" },
+  { label: "Hızlı & Kolay", category: "hizli" },
+  { label: "Akşam Yemeği", category: "misafir" },
+  { label: "Çorba", query: "çorba" },
+  { label: "Öğrenci", category: "ogrenci" },
 ];
 
 export const HOME_INGREDIENTS = [

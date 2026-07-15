@@ -40,7 +40,6 @@ export function serializeUserRow(row, { isSelf = false } = {}) {
     bio: row.bio || "",
     email_verified: row.email_verified,
     phone_verified: row.phone_verified,
-    google_id: isSelf ? row.google_id || null : undefined,
     auth_provider: auth.authProvider,
     has_google_auth: auth.hasGoogleAuth,
     auth_method_label: auth.authMethodLabel,

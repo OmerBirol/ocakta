@@ -1,0 +1,42 @@
+---
+description: "Cursor rules for React Native Expo development."
+globs: mobile/**/*
+alwaysApply: false
+---
+
+# React Native Expo — Ocakta mobile/
+
+## Best practices
+
+- Use functional components with hooks
+- Utilize Expo SDK features and APIs
+- Implement navigation with **React Navigation** (`AppNavigator`, stack/tabs)
+- Use Expo's asset system for images and fonts
+- Implement proper error handling
+- Utilize Expo's push notification system when needed
+
+## Folder structure
+
+```
+mobile/
+  assets/
+  src/
+    api/
+    components/
+    screens/
+    navigation/
+    context/
+    utils/
+  App.js
+  app.json
+```
+
+## Additional instructions
+
+1. This project uses **JavaScript** (not TypeScript) unless explicitly migrating
+2. Implement styling with `StyleSheet` or existing `ui.js` patterns
+3. Use `@expo/vector-icons` for icons
+4. Use `AsyncStorage` for tokens; never hardcode secrets (use `.env` + `EXPO_PUBLIC_*`)
+5. API base URL from `src/config.js` / `EXPO_PUBLIC_API_URL`
+6. Follow React Native performance best practices (memoize lists, avoid inline handlers in FlatList)
+7. Match existing screen and navigation conventions before adding new patterns

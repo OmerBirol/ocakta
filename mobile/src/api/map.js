@@ -44,6 +44,11 @@ export function mapRecipe(row) {
     description: row.description || "",
     image: row.image_url || row.image || "",
     category: row.category,
+    categories: Array.isArray(row.categories) && row.categories.length
+      ? row.categories
+      : row.category
+        ? [row.category]
+        : [],
     prepTime: Number(row.prep_time ?? row.prepTime ?? 0),
     cookTime: Number(row.cook_time ?? row.cookTime ?? 0),
     servings: Number(row.servings ?? 1),

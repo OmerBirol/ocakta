@@ -23,7 +23,9 @@ GoogleService-Info.plist
 # AI / editor yerel ayarlari
 .claude/
 **/.claude/
-.cursor/
+.cursor/*
+!.cursor/rules/
+!.cursor/rules/**
 
 # --- Bagimliliklar ---
 node_modules/

@@ -79,6 +79,8 @@ import {
   validateReportBody,
   validateProfileUpdate,
   isValidId,
+  isValidCategory,
+  clientError,
   clipString,
   parseIntBounded,
 } from "../validation.js";
@@ -86,8 +88,20 @@ import { buildRecipe, getRecipesWithParts, toggleRecipeRelation } from "../servi
 import { upsertRecipeRating, fetchRecipeRatingSummary, removeRecipeRating } from "../services/ratingService.js";
 import { getUserDisplayName, getUserStats, getViewerState, getCollectionCounts } from "../services/userService.js";
 import { fetchDishOfTheDay } from "../dishOfDay.js";
+import {
+  listCategories,
+  saveRecipeCategories,
+  ensureCategory,
+} from "../categories.js";
 
 const router = Router();
+
+router.param("id", (req, res, next, id) => {
+  if (!isValidId(id)) {
+    return res.status(400).json({ error: "Geçersiz kimlik." });
+  }
+  next();
+});
 
 router.get("/api", (_req, res) => {
   res.json({
@@ -111,7 +125,7 @@ router.get("/api/health", async (_req, res) => {
     await conn.execute("SELECT 1 FROM DUAL");
     res.json({ status: "ok", database: "oracle", stack: "nodejs" });
   } catch (e) {
-    res.status(503).json({ status: "error", database: "oracle", error: e.message });
+    res.status(503).json({ status: "error", database: "oracle", error: clientError(e, "Veritabanı bağlantısı kurulamadı.") });
   } finally {
     if (conn) await conn.close();
   }
@@ -168,12 +182,17 @@ router.post("/api/nutrition/estimate", nutritionLimiter, async (req, res) => {
     });
     res.json(result);
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: clientError(e) });
   }
 });
 
 router.get("/api/recipes", async (req, res) => {
   const category = req.query.category;
+  if (category && category !== "all") {
+    // Yerleşik veya özel kategori id'si (slug)
+    const slugOk = /^[a-z0-9-]{1,50}$/.test(String(category));
+    if (!slugOk) return res.status(400).json({ error: "Geçersiz kategori." });
+  }
   const q = validateSearchQuery(req.query.q || "", 120).toLowerCase();
   const followingOnly = req.query.following === "1";
   const userId = getRequestUserId(req);
@@ -204,7 +223,13 @@ router.get("/api/recipes", async (req, res) => {
   }
 
   if (category && category !== "all") {
-    sql += " AND r.category = :category";
+    sql += ` AND (
+      r.category = :category
+      OR EXISTS (
+        SELECT 1 FROM recipe_categories rc
+        WHERE rc.recipe_id = r.recipe_id AND rc.category_id = :category
+      )
+    )`;
     binds.category = category;
   }
   if (followingOnly) {
@@ -289,7 +314,45 @@ router.get("/api/recipes", async (req, res) => {
       },
     });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: clientError(e) });
+  } finally {
+    if (conn) await conn.close();
+  }
+});
+
+router.get("/api/categories", async (_req, res) => {
+  let conn;
+  try {
+    conn = await getConnection();
+    const categories = await listCategories(conn);
+    res.json({ categories });
+  } catch (e) {
+    res.status(500).json({ error: clientError(e) });
+  } finally {
+    if (conn) await conn.close();
+  }
+});
+
+router.post("/api/categories", writeLimiter, async (req, res) => {
+  const userId = getRequestUserId(req);
+  if (!userId) return res.status(401).json({ error: "Giriş gerekli" });
+  const label = String(req.body?.label || req.body?.name || "").trim();
+  if (label.length < 2) return res.status(400).json({ error: "Kategori adı en az 2 karakter olmalı." });
+  let conn;
+  try {
+    conn = await getConnection();
+    const id = await ensureCategory(
+      conn,
+      { label, emoji: req.body?.emoji, color: req.body?.color },
+      { userId }
+    );
+    await conn.commit();
+    const categories = await listCategories(conn);
+    const created = categories.find((c) => c.id === id);
+    res.status(201).json({ category: created || { id, label }, categories });
+  } catch (e) {
+    if (conn) await conn.rollback();
+    res.status(500).json({ error: clientError(e) });
   } finally {
     if (conn) await conn.close();
   }
@@ -303,7 +366,7 @@ router.get("/api/recipes/dish-of-the-day", async (req, res) => {
     if (!recipe) return res.json({ recipe: null });
     res.json({ recipe });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: clientError(e) });
   } finally {
     if (conn) await conn.close();
   }
@@ -339,7 +402,7 @@ router.get("/api/recipes/:id", async (req, res) => {
     const { ingredients, steps } = await fetchRecipeParts(conn, req.params.id);
     res.json(buildRecipe(row, ingredients, steps));
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: clientError(e) });
   } finally {
     if (conn) await conn.close();
   }
@@ -353,7 +416,7 @@ router.get("/api/recipes/:id/rating", async (req, res) => {
     const rating = await fetchRecipeRatingSummary(conn, req.params.id, viewerId);
     res.json(rating);
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: clientError(e) });
   } finally {
     if (conn) await conn.close();
   }
@@ -382,7 +445,7 @@ router.post("/api/recipes/:id/rating", async (req, res) => {
     const rating = await fetchRecipeRatingSummary(conn, req.params.id, userId);
     res.json({ ...rating, userScore: score });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: clientError(e) });
   } finally {
     if (conn) await conn.close();
   }
@@ -418,7 +481,7 @@ router.post("/api/recipes/:id/like", async (req, res) => {
     res.json({ liked: enabled, likes: Number(result.rows?.[0]?.[0] || 0) });
   } catch (e) {
     if (conn) await conn.rollback();
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: clientError(e) });
   } finally {
     if (conn) await conn.close();
   }
@@ -437,7 +500,7 @@ router.post("/api/recipes/:id/save", async (req, res) => {
     res.json({ saved: enabled });
   } catch (e) {
     if (conn) await conn.rollback();
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: clientError(e) });
   } finally {
     if (conn) await conn.close();
   }
@@ -456,7 +519,7 @@ router.post("/api/recipes/:id/cooked", async (req, res) => {
     res.json({ cooked: enabled });
   } catch (e) {
     if (conn) await conn.rollback();
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: clientError(e) });
   } finally {
     if (conn) await conn.close();
   }
@@ -495,7 +558,7 @@ router.post("/api/recipes/:id/report", writeLimiter, async (req, res) => {
     );
     res.status(201).json({ reported: true });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: clientError(e) });
   } finally {
     if (conn) await conn.close();
   }
@@ -564,11 +627,22 @@ router.post("/api/recipes", writeLimiter, async (req, res) => {
       { autoCommit: false }
     );
     await saveIngredientsSteps(conn, recipeId, data);
+    const categoryIds = await saveRecipeCategories(conn, recipeId, data.categories, {
+      userId,
+      primaryFallback: data.category || "turk",
+    });
+    if (categoryIds[0]) {
+      await conn.execute(
+        `UPDATE recipes SET category = :category WHERE recipe_id = :id`,
+        { category: categoryIds[0], id: recipeId },
+        { autoCommit: false }
+      );
+    }
     await conn.commit();
-    res.status(201).json({ recipe_id: recipeId, id: recipeId });
+    res.status(201).json({ recipe_id: recipeId, id: recipeId, categories: categoryIds });
   } catch (e) {
     if (conn) await conn.rollback();
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: clientError(e) });
   } finally {
     if (conn) await conn.close();
   }
@@ -642,11 +716,22 @@ router.put("/api/recipes/:id", writeLimiter, async (req, res) => {
     await conn.execute(`DELETE FROM recipe_ingredients WHERE recipe_id = :id`, { id: recipeId }, { autoCommit: false });
     await conn.execute(`DELETE FROM recipe_steps WHERE recipe_id = :id`, { id: recipeId }, { autoCommit: false });
     await saveIngredientsSteps(conn, recipeId, data);
+    const categoryIds = await saveRecipeCategories(conn, recipeId, data.categories, {
+      userId,
+      primaryFallback: data.category || "turk",
+    });
+    if (categoryIds[0]) {
+      await conn.execute(
+        `UPDATE recipes SET category = :category WHERE recipe_id = :recipe_id`,
+        { category: categoryIds[0], recipe_id: recipeId },
+        { autoCommit: false }
+      );
+    }
     await conn.commit();
-    res.json({ recipe_id: recipeId });
+    res.json({ recipe_id: recipeId, categories: categoryIds });
   } catch (e) {
     if (conn) await conn.rollback();
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: clientError(e) });
   } finally {
     if (conn) await conn.close();
   }
@@ -669,7 +754,7 @@ router.delete("/api/recipes/:id", async (req, res) => {
     await conn.execute(`DELETE FROM recipes WHERE recipe_id = :id`, { id: req.params.id }, { autoCommit: true });
     res.json({ ok: true });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: clientError(e) });
   } finally {
     if (conn) await conn.close();
   }
@@ -712,7 +797,7 @@ router.post("/api/auth/login", authLimiter, async (req, res) => {
     const serialized = serializeUserRow(user, { isSelf: true });
     res.json({ user: { ...serialized, ...verification, isVerified: verification.isVerified }, token });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: clientError(e) });
   } finally {
     if (conn) await conn.close();
   }
@@ -768,7 +853,7 @@ router.post("/api/auth/google", authLimiter, async (req, res) => {
     });
   } catch (e) {
     if (conn) await conn.rollback().catch(() => {});
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: clientError(e) });
   } finally {
     if (conn) await conn.close();
   }
@@ -807,7 +892,7 @@ router.post("/api/auth/google/link", authLimiter, async (req, res) => {
     });
   } catch (e) {
     if (conn) await conn.rollback().catch(() => {});
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: clientError(e) });
   } finally {
     if (conn) await conn.close();
   }
@@ -900,7 +985,7 @@ router.post("/api/auth/register", authLimiter, async (req, res) => {
     });
   } catch (e) {
     if (conn) await conn.rollback().catch(() => {});
-    res.status(500).json({ error: e.message });
+    res.status(e.status || 500).json({ error: e.status ? e.message : clientError(e) });
   } finally {
     if (conn) await conn.close();
   }
@@ -920,7 +1005,7 @@ router.post("/api/auth/verify", authLimiter, async (req, res) => {
     res.json({ ok: true, ...verification });
   } catch (e) {
     if (conn) await conn.rollback().catch(() => {});
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: clientError(e) });
   } finally {
     if (conn) await conn.close();
   }
@@ -966,7 +1051,7 @@ router.post("/api/auth/request-phone-verification", authLimiter, async (req, res
     res.json({ ok: true, channel: "phone", devCode: issued.devCode || undefined });
   } catch (e) {
     if (conn) await conn.rollback().catch(() => {});
-    res.status(500).json({ error: e.message });
+    res.status(e.status || 500).json({ error: e.status ? e.message : clientError(e) });
   } finally {
     if (conn) await conn.close();
   }
@@ -1004,7 +1089,7 @@ router.post("/api/auth/resend-code", authLimiter, async (req, res) => {
     res.json({ ok: true, channel, devCode: issued.devCode || undefined });
   } catch (e) {
     if (conn) await conn.rollback().catch(() => {});
-    res.status(500).json({ error: e.message });
+    res.status(e.status || 500).json({ error: e.status ? e.message : clientError(e) });
   } finally {
     if (conn) await conn.close();
   }
@@ -1019,7 +1104,7 @@ router.get("/api/auth/verification-status", async (req, res) => {
     const verification = await fetchUserVerification(conn, userId);
     res.json(verification);
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: clientError(e) });
   } finally {
     if (conn) await conn.close();
   }
@@ -1035,7 +1120,7 @@ router.post("/api/auth/forgot-password", authLimiter, async (req, res) => {
     res.json(result);
   } catch (e) {
     if (conn) await conn.rollback().catch(() => {});
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: clientError(e) });
   } finally {
     if (conn) await conn.close();
   }
@@ -1055,7 +1140,7 @@ router.post("/api/auth/reset-password", authLimiter, async (req, res) => {
     res.json(result);
   } catch (e) {
     if (conn) await conn.rollback().catch(() => {});
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: clientError(e) });
   } finally {
     if (conn) await conn.close();
   }
@@ -1090,7 +1175,7 @@ router.get("/api/users", async (req, res) => {
     }
     res.json(enriched);
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: clientError(e) });
   } finally {
     if (conn) await conn.close();
   }
@@ -1131,7 +1216,7 @@ router.get("/api/users/featured", async (req, res) => {
     }));
     res.json(users);
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: clientError(e) });
   } finally {
     if (conn) await conn.close();
   }
@@ -1172,7 +1257,7 @@ router.get("/api/users/:id", async (req, res) => {
       },
     });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: clientError(e) });
   } finally {
     if (conn) await conn.close();
   }
@@ -1251,7 +1336,7 @@ router.put("/api/users/:id", async (req, res) => {
     const serialized = serializeUserRow(row, { isSelf: true });
     res.json({ user: serialized });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: clientError(e) });
   } finally {
     if (conn) await conn.close();
   }
@@ -1302,7 +1387,7 @@ router.delete("/api/users/:id", async (req, res) => {
     await conn.execute(`DELETE FROM users WHERE user_id = :id`, { id: userId }, { autoCommit: true });
     res.json({ ok: true });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: clientError(e) });
   } finally {
     if (conn) await conn.close();
   }
@@ -1331,7 +1416,7 @@ router.get("/api/users/:id/recipes", async (req, res) => {
     const recipes = await getRecipesWithParts(conn, sql, { id: req.params.id });
     res.json(recipes);
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: clientError(e) });
   } finally {
     if (conn) await conn.close();
   }
@@ -1369,7 +1454,7 @@ router.get("/api/users/:id/follows", async (req, res) => {
     }
     res.json({ users: enriched, type });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: clientError(e) });
   } finally {
     if (conn) await conn.close();
   }
@@ -1411,7 +1496,7 @@ router.post("/api/users/:id/follow", async (req, res) => {
     await conn.commit();
     res.json({ following: true });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: clientError(e) });
   } finally {
     if (conn) await conn.close();
   }
@@ -1430,7 +1515,7 @@ router.delete("/api/users/:id/follow", async (req, res) => {
     );
     res.json({ following: false });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: clientError(e) });
   } finally {
     if (conn) await conn.close();
   }
@@ -1452,7 +1537,7 @@ router.get("/api/me/blocks", async (req, res) => {
     );
     res.json(rowsToObjects(result.metaData, result.rows || []));
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: clientError(e) });
   } finally {
     if (conn) await conn.close();
   }
@@ -1489,7 +1574,7 @@ router.post("/api/users/:id/block", async (req, res) => {
     await conn.commit();
     res.json({ blocked: true });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: clientError(e) });
   } finally {
     if (conn) await conn.close();
   }
@@ -1508,7 +1593,7 @@ router.delete("/api/users/:id/block", async (req, res) => {
     );
     res.json({ blocked: false });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: clientError(e) });
   } finally {
     if (conn) await conn.close();
   }
@@ -1523,7 +1608,7 @@ router.get("/api/me/state", async (req, res) => {
     const state = await getViewerState(conn, userId);
     res.json(state);
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: clientError(e) });
   } finally {
     if (conn) await conn.close();
   }
@@ -1539,7 +1624,7 @@ router.get("/api/me/collection/counts", async (req, res) => {
     const counts = await getCollectionCounts(conn, userId);
     res.json({ counts });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: clientError(e) });
   } finally {
     if (conn) await conn.close();
   }
@@ -1617,7 +1702,7 @@ router.get("/api/me/collection", async (req, res) => {
       state,
     });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: clientError(e) });
   } finally {
     if (conn) await conn.close();
   }
@@ -1632,7 +1717,7 @@ router.post("/api/tiles/resolve", async (req, res) => {
     const resolved = await resolveTileItems(items.slice(0, 24), baseUrl);
     res.json({ items: resolved });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: clientError(e) });
   }
 });
 
@@ -1643,7 +1728,7 @@ router.get("/api/recipes/:id/made-it", async (req, res) => {
     const items = await fetchRecipeMadeItFeed(conn, req.params.id);
     res.json(items);
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: clientError(e) });
   } finally {
     if (conn) await conn.close();
   }
@@ -1724,7 +1809,7 @@ router.post("/api/recipes/:id/made-it", async (req, res) => {
     const rating = await fetchRecipeRatingSummary(conn, req.params.id, userId);
     res.status(201).json({ item: items.find((i) => i.id === madeItId), items, rating });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: clientError(e) });
   } finally {
     if (conn) await conn.close();
   }
@@ -1755,7 +1840,7 @@ router.delete("/api/made-it/:id", async (req, res) => {
     const rating = await fetchRecipeRatingSummary(conn, recipeId, userId);
     res.json({ ok: true, rating });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: clientError(e) });
   } finally {
     if (conn) await conn.close();
   }
@@ -1771,7 +1856,7 @@ router.get("/api/me/activity", async (req, res) => {
     const items = await fetchActivityFeed(conn, userId, 40);
     res.json({ items });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: clientError(e) });
   } finally {
     if (conn) await conn.close();
   }
@@ -1787,7 +1872,7 @@ router.get("/api/me/activity/count", async (req, res) => {
     const count = await fetchActivityCount(conn, userId);
     res.json({ count });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: clientError(e) });
   } finally {
     if (conn) await conn.close();
   }
@@ -1805,7 +1890,7 @@ router.get("/api/me/notifications", async (req, res) => {
     const unread = await fetchUnreadNotificationCount(conn, userId);
     res.json({ notifications, unread, hasMore: notifications.length >= limit });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: clientError(e) });
   } finally {
     if (conn) await conn.close();
   }
@@ -1820,7 +1905,7 @@ router.get("/api/me/notifications/count", async (req, res) => {
     const unread = await fetchUnreadNotificationCount(conn, userId);
     res.json({ unread });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: clientError(e) });
   } finally {
     if (conn) await conn.close();
   }
@@ -1868,7 +1953,7 @@ router.patch("/api/me/notifications/:id/read", async (req, res) => {
     res.json({ ok: true });
   } catch (e) {
     if (conn) await conn.rollback();
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: clientError(e) });
   } finally {
     if (conn) await conn.close();
   }
@@ -1885,7 +1970,7 @@ router.post("/api/me/notifications/read-all", async (req, res) => {
     res.json({ ok: true });
   } catch (e) {
     if (conn) await conn.rollback();
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: clientError(e) });
   } finally {
     if (conn) await conn.close();
   }
@@ -1900,7 +1985,7 @@ router.get("/api/me/shopping-list", async (req, res) => {
     const items = await fetchShoppingList(conn, userId);
     res.json({ items });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: clientError(e) });
   } finally {
     if (conn) await conn.close();
   }
@@ -1909,7 +1994,7 @@ router.get("/api/me/shopping-list", async (req, res) => {
 router.post("/api/me/shopping-list", async (req, res) => {
   const userId = getRequestUserId(req);
   if (!userId) return res.status(401).json({ error: "Giriş gerekli" });
-  const content = (req.body?.content || "").trim();
+  const content = clipString(req.body?.content, 200);
   if (!content) return res.status(400).json({ error: "Malzeme boş olamaz" });
   let conn;
   try {
@@ -1919,7 +2004,7 @@ router.post("/api/me/shopping-list", async (req, res) => {
     res.status(201).json({ item });
   } catch (e) {
     if (conn) await conn.rollback();
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: clientError(e) });
   } finally {
     if (conn) await conn.close();
   }
@@ -1941,7 +2026,7 @@ router.post("/api/recipes/:id/shopping-list", async (req, res) => {
     res.json({ ...result, items });
   } catch (e) {
     if (conn) await conn.rollback();
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: clientError(e) });
   } finally {
     if (conn) await conn.close();
   }
@@ -1958,7 +2043,7 @@ router.patch("/api/me/shopping-list/:id", async (req, res) => {
     res.json({ ok: true });
   } catch (e) {
     if (conn) await conn.rollback();
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: clientError(e) });
   } finally {
     if (conn) await conn.close();
   }
@@ -1975,7 +2060,7 @@ router.delete("/api/me/shopping-list/all", async (req, res) => {
     res.json({ ok: true });
   } catch (e) {
     if (conn) await conn.rollback();
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: clientError(e) });
   } finally {
     if (conn) await conn.close();
   }
@@ -1992,7 +2077,7 @@ router.delete("/api/me/shopping-list/:id", async (req, res) => {
     res.json({ ok: true });
   } catch (e) {
     if (conn) await conn.rollback();
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: clientError(e) });
   } finally {
     if (conn) await conn.close();
   }
@@ -2009,7 +2094,7 @@ router.delete("/api/me/shopping-list", async (req, res) => {
     res.json({ ok: true });
   } catch (e) {
     if (conn) await conn.rollback();
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: clientError(e) });
   } finally {
     if (conn) await conn.close();
   }
@@ -2024,7 +2109,7 @@ router.get("/api/me/pantry", async (req, res) => {
     const items = await fetchPantryItems(conn, userId);
     res.json({ items });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: clientError(e) });
   } finally {
     if (conn) await conn.close();
   }
@@ -2042,7 +2127,7 @@ router.put("/api/me/pantry", async (req, res) => {
     res.json({ items: saved });
   } catch (e) {
     if (conn) await conn.rollback();
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: clientError(e) });
   } finally {
     if (conn) await conn.close();
   }
@@ -2060,7 +2145,7 @@ router.post("/api/me/pantry/merge", async (req, res) => {
     res.json({ items: saved });
   } catch (e) {
     if (conn) await conn.rollback();
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: clientError(e) });
   } finally {
     if (conn) await conn.close();
   }
@@ -2076,7 +2161,7 @@ router.get("/api/me/recent-searches", async (req, res) => {
     const items = await fetchRecentSearches(conn, userId, type);
     res.json({ items, type: type === "users" ? "users" : "recipes" });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: clientError(e) });
   } finally {
     if (conn) await conn.close();
   }
@@ -2095,7 +2180,7 @@ router.post("/api/me/recent-searches", async (req, res) => {
     res.json({ items });
   } catch (e) {
     if (conn) await conn.rollback();
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: clientError(e) });
   } finally {
     if (conn) await conn.close();
   }
@@ -2116,7 +2201,7 @@ router.delete("/api/me/recent-searches", async (req, res) => {
     res.json({ items });
   } catch (e) {
     if (conn) await conn.rollback();
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: clientError(e) });
   } finally {
     if (conn) await conn.close();
   }
@@ -2131,7 +2216,7 @@ router.get("/api/me/settings", async (req, res) => {
     const settings = await fetchUserSettings(conn, userId);
     res.json({ settings });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: clientError(e) });
   } finally {
     if (conn) await conn.close();
   }
@@ -2148,7 +2233,7 @@ router.patch("/api/me/settings", async (req, res) => {
     res.json({ settings });
   } catch (e) {
     if (conn) await conn.rollback();
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: clientError(e) });
   } finally {
     if (conn) await conn.close();
   }

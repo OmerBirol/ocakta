@@ -63,9 +63,22 @@
             <textarea id="description" class="editor-description" rows="4" placeholder="Bu yemek hakkında biraz daha anlat. Seni ne ilham verdi? Neden özel? En sevdiğin servis şekli? @ ile başkalarını etiketleyebilirsin."></textarea>
 
             <div class="editor-options">
-              <div class="editor-options__group">
-                <label>Kategori</label>
-                <select id="category" name="category" required></select>
+              <div class="editor-options__group editor-options__group--wide">
+                <label>Kategoriler</label>
+                <div class="cat-picker" id="cat-picker">
+                  <button type="button" class="cat-picker__trigger" id="cat-picker-trigger" aria-expanded="false" aria-controls="cat-picker-panel">
+                    <span class="cat-picker__selected" id="cat-picker-selected">Kategori seç</span>
+                    <span class="cat-picker__chevron" aria-hidden="true"></span>
+                  </button>
+                  <div class="cat-picker__panel hidden" id="cat-picker-panel" role="dialog" aria-label="Kategori seç">
+                    <input type="search" class="cat-picker__search" id="cat-picker-search" placeholder="Ara veya yeni yaz…" autocomplete="off" />
+                    <div class="cat-picker__list" id="cat-picker-list"></div>
+                    <div class="cat-picker__footer">
+                      <button type="button" class="btn btn--ghost btn--sm" id="cat-picker-create">Yeni kategori olarak ekle</button>
+                      <button type="button" class="btn btn--primary btn--sm" id="cat-picker-done">Tamam</button>
+                    </div>
+                  </div>
+                </div>
               </div>
               <div class="editor-options__group">
                 <label>Görünürlük</label>

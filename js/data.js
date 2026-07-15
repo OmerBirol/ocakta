@@ -1,12 +1,111 @@
 const CATEGORIES = {
-  all: { id: "all", label: "Tümü", emoji: "✨", color: "#c45c26" },
-  ogrenci: { id: "ogrenci", label: "Öğrenci için", emoji: "📚", color: "#4a7c59" },
-  misafir: { id: "misafir", label: "Misafir için", emoji: "🎉", color: "#9b59b6" },
-  kendim: { id: "kendim", label: "Kendim için", emoji: "🧘", color: "#3498db" },
-  butce: { id: "butce", label: "Düşük bütçe", emoji: "💰", color: "#e67e22" },
-  hizli: { id: "hizli", label: "Hızlı", emoji: "⚡", color: "#e74c3c" },
-  sporcu: { id: "sporcu", label: "Sporcu", emoji: "💪", color: "#16a085" },
+  all: { id: "all", label: "Tümü", emoji: "", color: "#c45c26" },
+  // Durum / amaç
+  ogrenci: { id: "ogrenci", label: "Öğrenci için", emoji: "", color: "#4a7c59" },
+  misafir: { id: "misafir", label: "Misafir için", emoji: "", color: "#9b59b6" },
+  kendim: { id: "kendim", label: "Kendim için", emoji: "", color: "#3498db" },
+  butce: { id: "butce", label: "Düşük bütçe", emoji: "", color: "#e67e22" },
+  hizli: { id: "hizli", label: "Hızlı", emoji: "", color: "#e74c3c" },
+  sporcu: { id: "sporcu", label: "Sporcu", emoji: "", color: "#16a085" },
+  mealprep: { id: "mealprep", label: "Meal prep", emoji: "", color: "#8e44ad" },
+  cocuk: { id: "cocuk", label: "Çocuk dostu", emoji: "", color: "#f39c12" },
+  // Mutfak / coğrafya
+  turk: { id: "turk", label: "Türk mutfağı", emoji: "", color: "#c0392b" },
+  anadolu: { id: "anadolu", label: "Anadolu", emoji: "", color: "#a0522d" },
+  italyan: { id: "italyan", label: "İtalyan", emoji: "", color: "#27ae60" },
+  fransiz: { id: "fransiz", label: "Fransız", emoji: "", color: "#5dade2" },
+  yunan: { id: "yunan", label: "Yunan", emoji: "", color: "#2980b9" },
+  ispanyol: { id: "ispanyol", label: "İspanyol", emoji: "", color: "#e74c3c" },
+  meksika: { id: "meksika", label: "Meksika", emoji: "", color: "#e67e22" },
+  amerikan: { id: "amerikan", label: "Amerikan", emoji: "", color: "#34495e" },
+  akdeniz: { id: "akdeniz", label: "Akdeniz", emoji: "", color: "#1abc9c" },
+  ortadogu: { id: "ortadogu", label: "Orta Doğu", emoji: "", color: "#d4a017" },
+  balkani: { id: "balkani", label: "Balkan", emoji: "", color: "#7d3c98" },
+  uzakdogu: { id: "uzakdogu", label: "Uzak Doğu", emoji: "", color: "#d35400" },
+  japon: { id: "japon", label: "Japon", emoji: "", color: "#e74c3c" },
+  kore: { id: "kore", label: "Kore", emoji: "", color: "#c0392b" },
+  cin: { id: "cin", label: "Çin", emoji: "", color: "#f1c40f" },
+  hint: { id: "hint", label: "Hint", emoji: "", color: "#e67e22" },
+  tay: { id: "tay", label: "Tayland", emoji: "", color: "#16a085" },
+  // Diyet / niş
+  vejetaryen: { id: "vejetaryen", label: "Vejetaryen", emoji: "", color: "#2ecc71" },
+  vegan: { id: "vegan", label: "Vegan", emoji: "", color: "#27ae60" },
+  glutensiz: { id: "glutensiz", label: "Glutensiz", emoji: "", color: "#b7950b" },
+  // Yemek tipi
+  kahvalti: { id: "kahvalti", label: "Kahvaltı", emoji: "", color: "#f5b041" },
+  corba: { id: "corba", label: "Çorba", emoji: "", color: "#cd6155" },
+  deniz: { id: "deniz", label: "Deniz ürünleri", emoji: "", color: "#2471a3" },
+  mangal: { id: "mangal", label: "Mangal / BBQ", emoji: "", color: "#922b21" },
+  firin: { id: "firin", label: "Fırın", emoji: "", color: "#a04000" },
+  sokak: { id: "sokak", label: "Sokak lezzeti", emoji: "", color: "#d35400" },
+  atistirmalik: { id: "atistirmalik", label: "Atıştırmalık", emoji: "", color: "#af7ac5" },
+  tatli: { id: "tatli", label: "Tatlı", emoji: "", color: "#e91e63" },
+  icecek: { id: "icecek", label: "İçecek", emoji: "", color: "#5dade2" },
 };
+
+/** Tarif ekleme select'inde gruplu gösterim */
+const CATEGORY_GROUPS = [
+  {
+    label: "Mutfak",
+    ids: ["turk", "anadolu", "italyan", "fransiz", "yunan", "ispanyol", "meksika", "amerikan", "akdeniz", "ortadogu", "balkani", "uzakdogu", "japon", "kore", "cin", "hint", "tay"],
+  },
+  {
+    label: "Yemek tipi",
+    ids: ["kahvalti", "corba", "deniz", "mangal", "firin", "sokak", "atistirmalik", "tatli", "icecek"],
+  },
+  {
+    label: "Diyet",
+    ids: ["vejetaryen", "vegan", "glutensiz", "sporcu"],
+  },
+  {
+    label: "Durum",
+    ids: ["hizli", "butce", "ogrenci", "misafir", "kendim", "mealprep", "cocuk"],
+  },
+];
+
+/** Başlık / açıklama / malzemeden kategori önerisi (kullanıcı değiştirebilir) */
+function suggestCategoryFromText(title = "", description = "", ingredients = []) {
+  const text = `${title} ${description} ${Array.isArray(ingredients) ? ingredients.join(" ") : ""}`
+    .toLocaleLowerCase("tr-TR");
+
+  const rules = [
+    { id: "japon", keys: ["sushi", "ramen", "miso", "tempura", "teriyaki", "udon", "sashimi", "japon"] },
+    { id: "kore", keys: ["kimchi", "bibimbap", "bulgogi", "tteokbokki", "kore", "gochujang"] },
+    { id: "cin", keys: ["dim sum", "wonton", "chow mein", "kung pao", "çin", "cin mutfak"] },
+    { id: "hint", keys: ["curry", "masala", "tandoori", "naan", "biryani", "dal", "hint"] },
+    { id: "tay", keys: ["pad thai", "tom yum", "green curry", "thai", "tayland"] },
+    { id: "italyan", keys: ["pasta", "pizza", "risotto", "lasagna", "lazanya", "pesto", "carbonara", "italyan", "makarna"] },
+    { id: "meksika", keys: ["taco", "burrito", "quesadilla", "guacamole", "nachos", "meksika"] },
+    { id: "fransiz", keys: ["croissant", "ratatouille", "crepe", "crêpe", "souffle", "fransız", "fransiz"] },
+    { id: "yunan", keys: ["moussaka", "musakka", "tzatziki", "souvlaki", "yunan", "feta"] },
+    { id: "ispanyol", keys: ["paella", "tapas", "gazpacho", "churro", "ispanyol"] },
+    { id: "amerikan", keys: ["burger", "hamburger", "hot dog", "bbq ribs", "amerikan"] },
+    { id: "ortadogu", keys: ["falafel", "hummus", "humus", "shawarma", "şavurma", "kebab", "kebap"] },
+    { id: "balkani", keys: ["börek", "borek", "cevapi", "balkan"] },
+    { id: "anadolu", keys: ["mantı", "manti", "çiğ köfte", "lahmacun", "pide", "kısır", "kisir", "imam bayıldı"] },
+    { id: "turk", keys: ["pilav", "köfte", "kofte", "dolma", "sarma", "güveç", "guvec", "türk", "turk"] },
+    { id: "akdeniz", keys: ["akdeniz", "zeytinyağlı", "zeytinyagli"] },
+    { id: "uzakdogu", keys: ["noodle", "wok", "stir fry", "uzak doğu", "uzakdogu", "asia"] },
+    { id: "tatli", keys: ["tatlı", "tatli", "kek", "pasta dilim", "brownie", "cheesecake", "baklava", "sütlaç", "sutlac", "dondurma", "kurabiye"] },
+    { id: "corba", keys: ["çorba", "corba", "soup"] },
+    { id: "kahvalti", keys: ["kahvaltı", "kahvalti", "omlet", "menemen", "pancake", "yulaf"] },
+    { id: "deniz", keys: ["balık", "balik", "karides", "somon", "ton balığı", "midye", "kalamar", "deniz"] },
+    { id: "mangal", keys: ["mangal", "ızgara", "izgara", "bbq", "şiş", "sis kebap"] },
+    { id: "firin", keys: ["fırın", "firin", "fırında", "firinda"] },
+    { id: "sokak", keys: ["dürüm", "durum", "tost", "simit", "sokak"] },
+    { id: "icecek", keys: ["smoothie", "limonata", "çay", "kahve", "içecek", "icecek", "shake"] },
+    { id: "vegan", keys: ["vegan"] },
+    { id: "vejetaryen", keys: ["vejetaryen", "vegetarian", "etsiz"] },
+    { id: "glutensiz", keys: ["glutensiz", "gluten-free", "gluten free"] },
+    { id: "sporcu", keys: ["protein", "sporcu", "fit", "meal prep"] },
+    { id: "mealprep", keys: ["mealprep", "meal prep", "hazırlık"] },
+  ];
+
+  for (const rule of rules) {
+    if (rule.keys.some((k) => text.includes(k))) return rule.id;
+  }
+  return null;
+}
 
 const DEFAULT_IMAGE =
   "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=800&q=80";
@@ -72,22 +171,28 @@ function tileImagePath(kind, name) {
 }
 
 const SEED_USERS = [
-  { id: "user-elif", email: "elif@ocakta.com", password: "ocakta123", displayName: "Elif", username: "elif_mutfak", bannerColor: "#4a7c59", avatarEmoji: "👩‍🍳", bio: "Öğrenci evi pratik tarifleri" },
-  { id: "user-mehmet", email: "mehmet@ocakta.com", password: "ocakta123", displayName: "Mehmet", username: "mehmet_firin", bannerColor: "#9b59b6", avatarEmoji: "👨‍🍳", bio: "Misafir sofrası uzmanı" },
-  { id: "user-can", email: "can@ocakta.com", password: "ocakta123", displayName: "Can", username: "can_hizli", bannerColor: "#3498db", avatarEmoji: "🧑‍🍳", bio: "Tek kişilik hızlı yemekler" },
-  { id: "user-zeynep", email: "zeynep@ocakta.com", password: "ocakta123", displayName: "Zeynep", username: "zeynep_corbaci", bannerColor: "#e67e22", avatarEmoji: "👩‍🍳", bio: "Ekonomik ve doyurucu çorbalar" },
-  { id: "user-deniz", email: "deniz@ocakta.com", password: "ocakta123", displayName: "Deniz", username: "deniz_fit", bannerColor: "#16a085", avatarEmoji: "💪", bio: "Sporcu beslenmesi & salatalar" },
-  { id: "user-selin", email: "selin@ocakta.com", password: "ocakta123", displayName: "Selin", username: "selin_sofra", bannerColor: "#c45c26", avatarEmoji: "🍳", bio: "Aile yemekleri ve ana yemekler" },
-  { id: "user-burak", email: "burak@ocakta.com", password: "ocakta123", displayName: "Burak", username: "burak_gym", bannerColor: "#2c3e50", avatarEmoji: "🏋️", bio: "Protein odaklı antrenman yemekleri" },
-  { id: "user-ece", email: "ece@ocakta.com", password: "ocakta123", displayName: "Ece", username: "ece_kahvalti", bannerColor: "#e74c3c", avatarEmoji: "🥣", bio: "Sağlıklı kahvaltı tarifleri" },
-  { id: "user-onur", email: "onur@ocakta.com", password: "ocakta123", displayName: "Onur", username: "onur_mealprep", bannerColor: "#8e44ad", avatarEmoji: "📦", bio: "Meal prep & haftalık plan" },
+  { id: "user-elif", email: "elif@ocakta.com", displayName: "Elif", username: "elif_mutfak", bannerColor: "#4a7c59", avatarEmoji: "👩‍🍳", bio: "Öğrenci evi pratik tarifleri" },
+  { id: "user-mehmet", email: "mehmet@ocakta.com", displayName: "Mehmet", username: "mehmet_firin", bannerColor: "#9b59b6", avatarEmoji: "👨‍🍳", bio: "Misafir sofrası uzmanı" },
+  { id: "user-can", email: "can@ocakta.com", displayName: "Can", username: "can_hizli", bannerColor: "#3498db", avatarEmoji: "🧑‍🍳", bio: "Tek kişilik hızlı yemekler" },
+  { id: "user-zeynep", email: "zeynep@ocakta.com", displayName: "Zeynep", username: "zeynep_corbaci", bannerColor: "#e67e22", avatarEmoji: "👩‍🍳", bio: "Ekonomik ve doyurucu çorbalar" },
+  { id: "user-deniz", email: "deniz@ocakta.com", displayName: "Deniz", username: "deniz_fit", bannerColor: "#16a085", avatarEmoji: "💪", bio: "Sporcu beslenmesi & salatalar" },
+  { id: "user-selin", email: "selin@ocakta.com", displayName: "Selin", username: "selin_sofra", bannerColor: "#c45c26", avatarEmoji: "🍳", bio: "Aile yemekleri ve ana yemekler" },
+  { id: "user-burak", email: "burak@ocakta.com", displayName: "Burak", username: "burak_gym", bannerColor: "#2c3e50", avatarEmoji: "🏋️", bio: "Protein odaklı antrenman yemekleri" },
+  { id: "user-ece", email: "ece@ocakta.com", displayName: "Ece", username: "ece_kahvalti", bannerColor: "#e74c3c", avatarEmoji: "🥣", bio: "Sağlıklı kahvaltı tarifleri" },
+  { id: "user-onur", email: "onur@ocakta.com", displayName: "Onur", username: "onur_mealprep", bannerColor: "#8e44ad", avatarEmoji: "📦", bio: "Meal prep & haftalık plan" },
 ];
 
 const HOME_QUICK_CATS = [
   { label: "Hızlı & Kolay", category: "hizli", slug: "hizli-kolay" },
-  { label: "Akşam Yemeği", category: "misafir", slug: "aksam-yemegi" },
-  { label: "Çorba", query: "çorba", slug: "corba" },
-  { label: "Öğrenci", category: "ogrenci", slug: "ogrenci" },
+  { label: "Türk Mutfağı", category: "turk", slug: "turk-mutfagi" },
+  { label: "İtalyan", category: "italyan", slug: "italyan" },
+  { label: "Japon", category: "japon", slug: "japon" },
+  { label: "Kore", category: "kore", slug: "kore" },
+  { label: "Hint", category: "hint", slug: "hint" },
+  { label: "Meksika", category: "meksika", slug: "meksika" },
+  { label: "Vegan", category: "vegan", slug: "vegan" },
+  { label: "Kahvaltı", category: "kahvalti", slug: "kahvalti" },
+  { label: "Tatlı", category: "tatli", slug: "tatli" },
 ];
 
 const HOME_INGREDIENTS = [
@@ -113,14 +218,16 @@ const HOME_DISHES = [
 ];
 
 const TRENDING_KEYWORDS = [
-  { label: "mercimek", query: "mercimek" },
-  { label: "tavuk", query: "tavuk" },
-  { label: "makarna", query: "makarna" },
-  { label: "kahvaltı", query: "kahvaltı" },
-  { label: "sporcu", category: "sporcu" },
-  { label: "öğrenci", category: "ogrenci" },
-  { label: "çorba", query: "çorba" },
-  { label: "hızlı", category: "hizli" },
+  { label: "sushi", category: "japon" },
+  { label: "kimchi", category: "kore" },
+  { label: "pasta", category: "italyan" },
+  { label: "tacos", category: "meksika" },
+  { label: "curry", category: "hint" },
+  { label: "vegan", category: "vegan" },
+  { label: "glutensiz", category: "glutensiz" },
+  { label: "kahvaltı", category: "kahvalti" },
+  { label: "mangal", category: "mangal" },
+  { label: "tatlı", category: "tatli" },
 ];
 
 const SEED_RECIPES = [
@@ -130,7 +237,7 @@ const SEED_RECIPES = [
     author: "Elif",
     authorId: "user-elif",
     image: "https://images.unsplash.com/photo-1621996346565-e3dbc646d9a9?w=800&q=80",
-    category: "ogrenci",
+    category: "italyan",
     prepTime: 5,
     cookTime: 15,
     servings: 2,
@@ -160,7 +267,7 @@ const SEED_RECIPES = [
     author: "Mehmet",
     authorId: "user-mehmet",
     image: "https://images.unsplash.com/photo-1598103442097-8b74394b95c6?w=800&q=80",
-    category: "misafir",
+    category: "firin",
     prepTime: 15,
     cookTime: 45,
     servings: 4,
@@ -190,7 +297,7 @@ const SEED_RECIPES = [
     author: "Can",
     authorId: "user-can",
     image: "https://images.unsplash.com/photo-1525351484163-7529414344d8?w=800&q=80",
-    category: "kendim",
+    category: "kahvalti",
     prepTime: 3,
     cookTime: 5,
     servings: 1,
@@ -217,7 +324,7 @@ const SEED_RECIPES = [
     author: "Zeynep",
     authorId: "user-zeynep",
     image: "https://images.unsplash.com/photo-1547592166-23ac45744acd?w=800&q=80",
-    category: "butce",
+    category: "corba",
     prepTime: 10,
     cookTime: 25,
     servings: 4,
@@ -248,7 +355,7 @@ const SEED_RECIPES = [
     author: "Deniz",
     authorId: "user-deniz",
     image: "https://images.unsplash.com/photo-1512621776951-a57141f2eefd?w=800&q=80",
-    category: "hizli",
+    category: "deniz",
     prepTime: 10,
     cookTime: 0,
     servings: 2,
@@ -277,7 +384,7 @@ const SEED_RECIPES = [
     author: "Selin",
     authorId: "user-selin",
     image: "https://images.unsplash.com/photo-1604908176997-125f25cc6f3d?w=800&q=80",
-    category: "misafir",
+    category: "turk",
     prepTime: 20,
     cookTime: 40,
     servings: 6,
@@ -305,7 +412,7 @@ const SEED_RECIPES = [
     author: "Burak",
     authorId: "user-burak",
     image: "https://images.unsplash.com/photo-1604908177525-077988dc6da7?w=800&q=80",
-    category: "sporcu",
+    category: "firin",
     prepTime: 10,
     cookTime: 25,
     servings: 2,
@@ -334,7 +441,7 @@ const SEED_RECIPES = [
     author: "Ece",
     authorId: "user-ece",
     image: "https://images.unsplash.com/photo-1517673400267-025144010407?w=800&q=80",
-    category: "sporcu",
+    category: "kahvalti",
     prepTime: 5,
     cookTime: 5,
     servings: 1,
@@ -363,7 +470,7 @@ const SEED_RECIPES = [
     author: "Onur",
     authorId: "user-onur",
     image: "https://images.unsplash.com/photo-1512058564366-18510be2db19?w=800&q=80",
-    category: "sporcu",
+    category: "turk",
     prepTime: 15,
     cookTime: 20,
     servings: 3,

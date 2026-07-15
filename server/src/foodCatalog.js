@@ -20,6 +20,50 @@ export const FOOD_CATALOG = {
     en: "quick easy homemade pasta meal on a plate",
     image: "https://images.unsplash.com/photo-1540189549336-e6e99c3679fe?w=600&q=80",
   },
+  "category:turk-mutfagi": {
+    en: "Turkish home cooking feast with rice kebap and meze",
+    image: "https://images.unsplash.com/photo-1604908177525-077988dc6da7?w=600&q=80",
+  },
+  "category:italyan": {
+    en: "Italian pasta with tomato sauce and basil on a plate",
+    image: "https://images.unsplash.com/photo-1621996346565-e3dbc646d9a9?w=600&q=80",
+  },
+  "category:japon": {
+    en: "Japanese sushi platter with chopsticks and soy sauce",
+    image: "https://images.unsplash.com/photo-1579871494447-9811cf80d66c?w=600&q=80",
+  },
+  "category:kore": {
+    en: "Korean bibimbap bowl with vegetables and egg",
+    image: "https://images.unsplash.com/photo-1498654896293-37aacf113fd9?w=600&q=80",
+  },
+  "category:hint": {
+    en: "Indian curry with rice and naan bread",
+    image: "https://images.unsplash.com/photo-1585937421612-70a008356fbe?w=600&q=80",
+  },
+  "category:meksika": {
+    en: "Mexican tacos with salsa and lime",
+    image: "https://images.unsplash.com/photo-1565299585323-38d6b0865b47?w=600&q=80",
+  },
+  "category:vegan": {
+    en: "colorful vegan buddha bowl with greens",
+    image: "https://images.unsplash.com/photo-1512621776951-a57141f2eefd?w=600&q=80",
+  },
+  "category:kahvalti": {
+    en: "Turkish breakfast spread with eggs cheese olives",
+    image: "https://images.unsplash.com/photo-1525351484163-7529414344d8?w=600&q=80",
+  },
+  "category:tatli": {
+    en: "homemade dessert cake slice on a plate",
+    image: "https://images.unsplash.com/photo-1578985545062-69928b1d9587?w=600&q=80",
+  },
+  "category:uzak-dogu": {
+    en: "Asian ramen noodles bowl with chopsticks",
+    image: "https://images.unsplash.com/photo-1569718212165-3a8278d5f624?w=600&q=80",
+  },
+  "category:vejetaryen": {
+    en: "fresh vegetarian salad bowl with vegetables",
+    image: "https://images.unsplash.com/photo-1512621776951-a57141f2eefd?w=600&q=80",
+  },
   "category:aksam-yemegi": {
     en: "Turkish family dinner table with rice and main dish",
     image: "https://images.unsplash.com/photo-1604908177525-077988dc6da7?w=600&q=80",

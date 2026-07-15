@@ -7,6 +7,7 @@ import {
   validateRecipePayload,
   validateSearchQuery,
   isValidId,
+  isValidCategory,
 } from "../src/validation.js";
 
 describe("validation", () => {
@@ -67,5 +68,16 @@ describe("validation", () => {
   it("id formatı", () => {
     assert.equal(isValidId("seed-4"), true);
     assert.equal(isValidId("bad id!"), false);
+  });
+
+  it("kategori doğrulama", () => {
+    assert.equal(isValidCategory("hizli"), true);
+    assert.equal(isValidCategory("italyan"), true);
+    assert.equal(isValidCategory("japon"), true);
+    assert.equal(isValidCategory("vegan"), true);
+    assert.equal(isValidCategory("mangal"), true);
+    assert.equal(isValidCategory("all"), true);
+    assert.equal(isValidCategory(""), true);
+    assert.equal(isValidCategory("invalid-cat"), false);
   });
 });

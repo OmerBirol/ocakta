@@ -2,6 +2,7 @@ import crypto from "crypto";
 import { rowsToObjects } from "./db.js";
 import { newId } from "./social.js";
 import { sendVerificationEmail } from "./email.js";
+import { sendVerificationSms } from "./sms.js";
 
 const CODE_TTL_MS = 15 * 60 * 1000;
 
@@ -86,10 +87,15 @@ export async function issueVerificationCode(conn, userId, channel, { email, phon
   let devCode = null;
   if (channel === "email") {
     const sent = await sendVerificationEmail({ to: email, code, displayName });
-    if (sent.dev) devCode = code;
+    if (sent.dev && process.env.NODE_ENV !== "production") devCode = code;
   } else {
-    console.log(`\n[Ocakta] SMS yapılandırılmadı — ${phone} doğrulama kodu: ${code}\n`);
-    devCode = code;
+    const sent = await sendVerificationSms({ phone, code, displayName });
+    if (!sent.ok) {
+      const err = new Error(sent.error || "SMS gönderilemedi.");
+      err.status = 502;
+      throw err;
+    }
+    if (sent.dev && process.env.NODE_ENV !== "production") devCode = code;
   }
 
   return { channel, devCode };

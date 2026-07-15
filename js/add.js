@@ -3,6 +3,9 @@ let stepCount = 0;
 let editingRecipeId = null;
 let pendingPhotoFile = null;
 let estimatedNutrition = null;
+let selectedCategories = [];
+let categoryUserPicked = false;
+let extraCategories = []; // kullanıcı eklediği özel etiketler {id,label,emoji,color}
 
 async function estimateNutritionPreview() {
   const title = document.getElementById("title").value.trim();
@@ -49,6 +52,9 @@ async function initAddPage() {
   addIngredientRow("");
   addStepRow("");
 
+  document.getElementById("title")?.addEventListener("blur", maybeSuggestCategory);
+  document.getElementById("description")?.addEventListener("blur", maybeSuggestCategory);
+  bindCategoryPicker();
   document.getElementById("add-ingredient").addEventListener("click", () => addIngredientRow(""));
   document.getElementById("add-step").addEventListener("click", () => addStepRow(""));
   document.getElementById("btn-publish").addEventListener("click", () => handleSaveRecipe(true));
@@ -68,12 +74,224 @@ async function initAddPage() {
   if (editId) await loadRecipeForEdit(editId);
 }
 
+function allCategoryOptions() {
+  const builtin = Object.values(CATEGORIES).filter((c) => c.id !== "all");
+  const extras = extraCategories.filter((e) => !CATEGORIES[e.id]);
+  return [...builtin, ...extras];
+}
+
+function resolveCategoryMeta(id) {
+  return CATEGORIES[id] || extraCategories.find((e) => e.id === id) || { id, label: id, emoji: "", color: "#c45c26" };
+}
+
 function renderCategorySelect() {
-  const select = document.getElementById("category");
-  select.innerHTML = Object.values(CATEGORIES)
-    .filter((c) => c.id !== "all")
-    .map((c) => `<option value="${c.id}">${c.label}</option>`)
+  renderCategoryTrigger();
+  renderCategoryPanelList();
+}
+
+function renderCategoryTrigger() {
+  const selectedEl = document.getElementById("cat-picker-selected");
+  if (!selectedEl) return;
+  if (!selectedCategories.length) {
+    selectedEl.classList.remove("has-tags");
+    selectedEl.textContent = "Kategori seç";
+    return;
+  }
+  selectedEl.classList.add("has-tags");
+  selectedEl.innerHTML = selectedCategories
+    .map((id) => {
+      const c = resolveCategoryMeta(id);
+      return `<span class="cat-picker__tag" style="--tag-color:${c.color || "#c45c26"}">
+        ${escapeCatHtml(c.label)}
+        <button type="button" class="cat-picker__tag-remove" data-remove="${c.id}" aria-label="Kaldır">×</button>
+      </span>`;
+    })
     .join("");
+  selectedEl.querySelectorAll("[data-remove]").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      toggleCategory(btn.dataset.remove);
+    });
+  });
+}
+
+function renderCategoryPanelList(filter = "") {
+  const list = document.getElementById("cat-picker-list");
+  if (!list) return;
+  const q = String(filter || "").toLocaleLowerCase("tr-TR").trim();
+  const groups = typeof CATEGORY_GROUPS !== "undefined" ? CATEGORY_GROUPS : [{ label: "Kategoriler", ids: allCategoryOptions().map((c) => c.id) }];
+  const extras = extraCategories.filter((e) => !CATEGORIES[e.id]);
+
+  const blocks = [];
+  for (const group of groups) {
+    const cats = group.ids
+      .map((id) => CATEGORIES[id])
+      .filter(Boolean)
+      .filter((c) => !q || c.label.toLocaleLowerCase("tr-TR").includes(q) || c.id.includes(q));
+    if (!cats.length) continue;
+    blocks.push(`
+      <div class="cat-picker__group">
+        <div class="cat-picker__group-label">${escapeCatHtml(group.label)}</div>
+        <div class="cat-picker__options">
+          ${cats
+            .map((c) => {
+              const active = selectedCategories.includes(c.id) ? " is-active" : "";
+              return `<button type="button" class="cat-picker__option${active}" data-id="${c.id}" style="--opt-color:${c.color}">${escapeCatHtml(c.label)}</button>`;
+            })
+            .join("")}
+        </div>
+      </div>
+    `);
+  }
+
+  const extraFiltered = extras.filter(
+    (c) => !q || c.label.toLocaleLowerCase("tr-TR").includes(q) || c.id.includes(q)
+  );
+  if (extraFiltered.length) {
+    blocks.push(`
+      <div class="cat-picker__group">
+        <div class="cat-picker__group-label">Senin kategorilerin</div>
+        <div class="cat-picker__options">
+          ${extraFiltered
+            .map((c) => {
+              const active = selectedCategories.includes(c.id) ? " is-active" : "";
+              return `<button type="button" class="cat-picker__option${active}" data-id="${c.id}" style="--opt-color:${c.color || "#c45c26"}">${escapeCatHtml(c.label)}</button>`;
+            })
+            .join("")}
+        </div>
+      </div>
+    `);
+  }
+
+  if (!blocks.length) {
+    list.innerHTML = `<p class="cat-picker__empty">${q ? `"${escapeCatHtml(q)}" bulunamadı — aşağıdan yeni kategori ekleyebilirsin.` : "Kategori yok."}</p>`;
+  } else {
+    list.innerHTML = blocks.join("");
+  }
+
+  list.querySelectorAll(".cat-picker__option").forEach((btn) => {
+    btn.addEventListener("click", () => toggleCategory(btn.dataset.id));
+  });
+}
+
+function escapeCatHtml(value) {
+  return String(value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/"/g, "&quot;");
+}
+
+function setCategoryPickerOpen(open) {
+  const picker = document.getElementById("cat-picker");
+  const panel = document.getElementById("cat-picker-panel");
+  const trigger = document.getElementById("cat-picker-trigger");
+  if (!picker || !panel || !trigger) return;
+  picker.classList.toggle("is-open", open);
+  panel.classList.toggle("hidden", !open);
+  trigger.setAttribute("aria-expanded", open ? "true" : "false");
+  if (open) {
+    renderCategoryPanelList(document.getElementById("cat-picker-search")?.value || "");
+    setTimeout(() => document.getElementById("cat-picker-search")?.focus(), 0);
+  }
+}
+
+function bindCategoryPicker() {
+  const trigger = document.getElementById("cat-picker-trigger");
+  const search = document.getElementById("cat-picker-search");
+  const createBtn = document.getElementById("cat-picker-create");
+  const doneBtn = document.getElementById("cat-picker-done");
+  const picker = document.getElementById("cat-picker");
+
+  trigger?.addEventListener("click", () => {
+    const open = !picker?.classList.contains("is-open");
+    setCategoryPickerOpen(open);
+  });
+  doneBtn?.addEventListener("click", () => setCategoryPickerOpen(false));
+  createBtn?.addEventListener("click", () => addCustomCategoryFromSearch());
+  search?.addEventListener("input", () => renderCategoryPanelList(search.value));
+  search?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      addCustomCategoryFromSearch();
+    }
+  });
+  document.addEventListener("click", (e) => {
+    if (!picker || picker.classList.contains("is-open") === false) return;
+    if (!picker.contains(e.target)) setCategoryPickerOpen(false);
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") setCategoryPickerOpen(false);
+  });
+}
+
+function toggleCategory(id) {
+  categoryUserPicked = true;
+  if (selectedCategories.includes(id)) {
+    selectedCategories = selectedCategories.filter((x) => x !== id);
+  } else if (selectedCategories.length < 8) {
+    selectedCategories = [...selectedCategories, id];
+  } else {
+    showToast("En fazla 8 kategori seçebilirsin.", "error");
+    return;
+  }
+  renderCategorySelect();
+}
+
+function slugifyCategoryLocal(raw) {
+  return String(raw || "")
+    .toLocaleLowerCase("tr-TR")
+    .trim()
+    .replace(/ç/g, "c")
+    .replace(/ğ/g, "g")
+    .replace(/ı/g, "i")
+    .replace(/ö/g, "o")
+    .replace(/ş/g, "s")
+    .replace(/ü/g, "u")
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 40);
+}
+
+function addCustomCategoryFromSearch() {
+  const input = document.getElementById("cat-picker-search");
+  const label = input?.value.trim();
+  if (!label || label.length < 2) {
+    showToast("Yeni kategori için en az 2 karakter yaz.", "error");
+    return;
+  }
+  const id = slugifyCategoryLocal(label);
+  if (!id) return;
+  if (!CATEGORIES[id] && !extraCategories.some((e) => e.id === id)) {
+    extraCategories.push({ id, label, emoji: "", color: "#c45c26" });
+  }
+  if (!selectedCategories.includes(id) && selectedCategories.length < 8) {
+    selectedCategories = [...selectedCategories, id];
+  } else if (selectedCategories.includes(id)) {
+    // already selected
+  } else {
+    showToast("En fazla 8 kategori seçebilirsin.", "error");
+    return;
+  }
+  categoryUserPicked = true;
+  if (input) input.value = "";
+  renderCategorySelect();
+  showToast(`“${label}” eklendi.`);
+}
+
+function maybeSuggestCategory() {
+  if (categoryUserPicked) return;
+  if (typeof suggestCategoryFromText !== "function") return;
+  const title = document.getElementById("title")?.value || "";
+  const description = document.getElementById("description")?.value || "";
+  const ingredients = typeof collectIngredients === "function" ? collectIngredients() : [];
+  const suggested = suggestCategoryFromText(title, description, ingredients);
+  if (!suggested || !CATEGORIES[suggested]) return;
+  if (!selectedCategories.includes(suggested)) {
+    selectedCategories = [suggested, ...selectedCategories.filter((x) => x !== suggested)].slice(0, 8);
+    renderCategorySelect();
+  }
 }
 
 function authorInitials(name) {
@@ -291,6 +509,10 @@ function buildRecipeObject(publish) {
   }
 
   const visibility = document.getElementById("visibility").value;
+  const categories = (selectedCategories.length ? selectedCategories : ["turk"]).map((id) => {
+    const known = CATEGORIES[id] || extraCategories.find((e) => e.id === id);
+    return known ? { id: known.id, label: known.label, emoji: known.emoji, color: known.color } : id;
+  });
 
   return {
     id: editingRecipeId || `user-${Date.now()}`,
@@ -299,7 +521,8 @@ function buildRecipeObject(publish) {
     author: currentUser ? currentUser.displayName : "Misafir",
     authorId: currentUser?.id || null,
     image: imageData,
-    category: document.getElementById("category").value,
+    category: typeof categories[0] === "object" ? categories[0].id : categories[0],
+    categories,
     prepTime: parseInt(document.getElementById("prepTime").value, 10) || 0,
     cookTime: parseInt(document.getElementById("cookTime").value, 10) || 0,
     servings: parseInt(document.getElementById("servings").value, 10) || 1,
@@ -393,7 +616,18 @@ async function loadRecipeForEdit(id) {
   document.getElementById("recipe-id").value = id;
   document.getElementById("title").value = recipe.title;
   document.getElementById("description").value = recipe.description || "";
-  document.getElementById("category").value = recipe.category;
+  selectedCategories = Array.isArray(recipe.categories) && recipe.categories.length
+    ? [...recipe.categories]
+    : recipe.category
+      ? [recipe.category]
+      : [];
+  categoryUserPicked = true;
+  for (const id of selectedCategories) {
+    if (!CATEGORIES[id] && !extraCategories.some((e) => e.id === id)) {
+      extraCategories.push({ id, label: id, emoji: "", color: "#c45c26" });
+    }
+  }
+  renderCategorySelect();
   document.getElementById("visibility").value = recipe.isPrivate ? "private" : "public";
   document.getElementById("budget").value = recipe.budget || 0;
   document.getElementById("prepTime").value = recipe.prepTime || 0;

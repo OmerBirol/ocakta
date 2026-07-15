@@ -213,7 +213,6 @@ export default function HomeScreen({ navigation }) {
               goExplore(cat.category ? { category: cat.category } : { query: cat.query })
             }
           >
-            <Text style={styles.quickEmoji}>{cat.emoji}</Text>
             <Text style={styles.quickLabel}>{cat.label}</Text>
           </Pressable>
         ))}
@@ -438,7 +437,6 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
     alignItems: "center",
   },
-  quickEmoji: { fontSize: 24, marginBottom: 6 },
   quickLabel: { fontSize: 12, fontWeight: "700", color: COLORS.text, textAlign: "center" },
   section: { marginBottom: 18 },
   sectionHead: {

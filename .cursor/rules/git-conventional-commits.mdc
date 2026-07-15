@@ -1,0 +1,42 @@
+---
+description: "Cursor rules for Git development with conventional commit messages integration."
+globs: "**/*"
+alwaysApply: false
+---
+
+Use the Conventional Commit Messages specification to generate commit messages.
+
+The commit message should be structured as follows:
+
+```
+<type>[optional scope]: <description>
+
+[optional body]
+
+[optional footer(s)]
+```
+
+The commit contains the following structural elements:
+
+- **fix**: patches a bug (PATCH in SemVer)
+- **feat**: introduces a new feature (MINOR in SemVer)
+- **BREAKING CHANGE**: breaking API change (MAJOR in SemVer), via footer or `!` after type/scope
+- Other types: `build`, `chore`, `ci`, `docs`, `style`, `refactor`, `perf`, `test`, etc.
+- Scope is optional, e.g. `feat(mobile):`, `fix(server):`, `fix(web):`
+
+### Examples for Ocakta
+
+```
+feat(mobile): add cook mode screen
+fix(server): validate user search query
+fix(web): explore users tab active state
+chore: update gitignore for secrets
+```
+
+### Rules
+
+- Type MUST be followed by colon and space, then description
+- Description MUST be imperative, concise, lowercase (no period at end)
+- Body MAY follow after blank line
+- Footers MAY follow after blank line (e.g. `BREAKING CHANGE: ...`)
+- Do NOT commit `.env`, credentials, or `node_modules/`

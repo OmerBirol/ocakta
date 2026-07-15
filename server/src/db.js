@@ -58,6 +58,11 @@ export function recipeFromRow(row, ingredients = [], steps = []) {
     description: row.description || "",
     image: row.image_url || "",
     category: row.category,
+    categories: Array.isArray(row.categories) && row.categories.length
+      ? row.categories
+      : row.category
+        ? [row.category]
+        : [],
     prepTime: Number(row.prep_time || 0),
     cookTime: Number(row.cook_time || 0),
     servings,

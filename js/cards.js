@@ -27,7 +27,7 @@ function renderRecipeCard(recipe, options = {}) {
         <div class="recipe-card__image-wrap">
           <img src="${image}" alt="${recipe.title}" class="recipe-card__image" loading="lazy" onerror="this.onerror=null;this.src='${fallbackImage}'" />
           <div class="recipe-card__badges">
-            ${getCategoryBadge(recipe.category)}
+            ${typeof getCategoryBadges === "function" ? getCategoryBadges(recipe) : getCategoryBadge(recipe.category)}
           </div>
         </div>
       </a>
