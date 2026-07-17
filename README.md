@@ -5,13 +5,14 @@ Evde yemek yapanların tarif paylaşım platformu.
 ## Hızlı başlangıç
 
 ```powershell
-cd server
-copy .env.example .env
-npm install
+copy server\.env.example server\.env
+npm --prefix server install
 npm run dev
 ```
 
 Tarayıcı: **http://localhost:5000**
+
+> `npm run dev` komutu repo kökünden backend'i (`server`) başlatır.
 
 > Eski `python -m http.server 3000` yöntemini kullanmayın — API ve görseller `:5000` üzerinden sunulur.
 
